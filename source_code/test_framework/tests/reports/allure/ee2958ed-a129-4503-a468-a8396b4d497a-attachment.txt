@@ -1,0 +1,21 @@
+============================================================
+[TESTPLAN] zones_negative_get_by_name_not_found
+  Title   : 按名称获取不存在的区域返回 404
+  Initial : 防火墙正常运行，区域 nonexistent 不存在
+  Steps   :
+    1. 发送 GET 请求到 /api/sonicos/zones/name/nonexistent
+    2. 验证响应状态码为 404
+  Expected: 服务器返回 404 Not Found
+============================================================
+2026-07-17 06:26:13 - INFO - INFO - ============================================================
+[TESTPLAN] zones_negative_get_by_name_not_found
+  Title   : 按名称获取不存在的区域返回 404
+  Initial : 防火墙正常运行，区域 nonexistent 不存在
+  Steps   :
+    1. 发送 GET 请求到 /api/sonicos/zones/name/nonexistent
+    2. 验证响应状态码为 404
+  Expected: 服务器返回 404 Not Found
+============================================================
+  Step 1: 发送 GET 请求到 /api/sonicos/zones/name/nonexistent
+2026-07-17 06:26:13 - INFO - INFO - >>> GET https://10.8.105.173:443/api/sonicos/zones
+2026-07-17 06:26:14 - INFO - INFO - <<< 200

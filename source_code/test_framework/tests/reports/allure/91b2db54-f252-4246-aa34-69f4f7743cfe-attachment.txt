@@ -1,0 +1,14 @@
+[32mINFO    [0m INFO:logger.py:32 ============================================================
+[TESTPLAN] configure_x2_dmz_static
+  Title   : 配置 X2 接口为 DMZ 区域静态 IP
+  Initial : 防火墙已启动，X2 接口可被修改
+  Steps   :
+    1. 发送 PUT 请求配置 X2：区域=DMZ，静态 IP=192.168.50.1/24
+    2. 验证响应状态码为 200 且 status.success 为 true
+    3. 提交待处理配置 (post_pending_config)
+    4. GET 验证区域已变为 DMZ
+  Expected: X2 接口成功配置为 DMZ 区域，IP 地址 192.168.50.1
+============================================================
+[32mINFO    [0m INFO:logger.py:32 >>> PUT https://10.8.105.173:443/api/sonicos/interfaces/ipv4/name/X2
+[32mINFO    [0m INFO:logger.py:32 <<< 200
+[32mINFO    [0m INFO:logger.py:32 Pending settings committed.

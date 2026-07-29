@@ -1,0 +1,11 @@
+[32mINFO    [0m INFO:logger.py:32 ============================================================
+[TESTPLAN] get_x1_interface
+  Title   : 获取 X1 接口配置
+  Initial : 防火墙已启动，X1 接口为 WAN 区域默认接口
+  Steps   :
+    1. 发送 GET 请求到 /sonicos/interfaces/ipv4/name/X1
+    2. 验证响应状态码为 200
+  Expected: 成功获取 X1 接口配置
+============================================================
+[32mINFO    [0m INFO:logger.py:32 >>> GET https://10.8.105.173:443/api/sonicos/interfaces/ipv4
+[32mINFO    [0m INFO:logger.py:32 <<< 200

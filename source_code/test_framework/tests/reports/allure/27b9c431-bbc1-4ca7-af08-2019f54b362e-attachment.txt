@@ -1,0 +1,28 @@
+2026-07-17 06:23:27 - INFO - INFO - Get token from firewall = [{'level': 'info', 'code': 'E_OK', 'auth_code': 'API_AUTH_CAN_PREEMPT', 'preempt_needed': 'No', 'bearer_token': 'eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJuYW1lIjoiYWRtaW4ifQ.7EIHVGBKWYXuhLzLsgPwGd17yLqCBwHoOUT7tkUFOzrqOlynyD8uGGHB-9zmS9nbe-k9rBoFSpznaK34N6Q_Cg', 'config_mode': 'No', 'read_only': 'No', 'privilege': 'FULL_ADMIN', 'curr_config_type': 'NONE', 'curr_config_ip': '0.0.0.0', 'model': 'TZ 570P', 'is_fw_managed_by_gms_actively': False, 'auto_ffw_upgrading': False, 'auto_upgrade_vers': '', 'inactivity_timer': 9999, 'security_warning': 0, 'passwd_min_len': 8, 'passwd_req_lower': 0, 'passwd_req_upper': 0, 'passwd_req_digit': 0, 'passwd_req_symbol': 0, 'user_protocol': 'HTTPS', 'mgmt_protocol': 'HTTPS', 'message': 'Success.'}]
+2026-07-17 06:23:27 - INFO - INFO - Set config mode in firewall = {'status': {'success': True, 'info': [{'level': 'info', 'code': 'E_OK', 'auth_code': 'API_AUTH_SUCCESS', 'config_mode': 'Yes', 'read_only': 'No', 'privilege': 'FULL_ADMIN', 'model': 'TZ 570P', 'is_fw_managed_by_gms_actively': False, 'auto_ffw_upgrading': False, 'auto_upgrade_vers': '', 'inactivity_timer': 9999, 'security_warning': 0, 'passwd_min_len': 8, 'passwd_req_lower': 0, 'passwd_req_upper': 0, 'passwd_req_digit': 0, 'passwd_req_symbol': 0, 'user_protocol': 'HTTPS', 'mgmt_protocol': 'HTTPS', 'message': 'Success'}]}}
+2026-07-17 06:23:27 - INFO - INFO - User heartbeat status = {'status': {'success': True, 'info': [{'level': 'info', 'code': 'E_OK', 'remain_session': '0', 'remain_inactive': '15', 'remain_rx': '0', 'remain_tx': '0', 'message': 'Success'}]}}
+============================================================
+[TESTPLAN] get_all_interfaces
+  Title   : 获取所有接口列表
+  Initial : 防火墙已启动，API 认证已完成
+  Steps   :
+    1. 发送 GET 请求到 /sonicos/interfaces/ipv4 获取所有接口
+    2. 验证响应状态码为 200
+    3. 验证响应中包含 interfaces 字段
+  Expected: 成功获取接口列表，响应包含 interfaces 数组
+============================================================
+2026-07-17 06:23:27 - INFO - INFO - ============================================================
+[TESTPLAN] get_all_interfaces
+  Title   : 获取所有接口列表
+  Initial : 防火墙已启动，API 认证已完成
+  Steps   :
+    1. 发送 GET 请求到 /sonicos/interfaces/ipv4 获取所有接口
+    2. 验证响应状态码为 200
+    3. 验证响应中包含 interfaces 字段
+  Expected: 成功获取接口列表，响应包含 interfaces 数组
+============================================================
+  Step 1: 发送 GET 请求到 /sonicos/interfaces/ipv4 获取所有接口
+2026-07-17 06:23:27 - INFO - INFO - >>> GET https://10.8.105.173:443/api/sonicos/interfaces/ipv4
+2026-07-17 06:23:27 - INFO - INFO - <<< 200
+  Step 2: 验证响应状态码为 200
+  Step 3: 验证响应中包含 interfaces 字段

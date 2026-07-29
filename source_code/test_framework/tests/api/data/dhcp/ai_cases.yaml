@@ -1,0 +1,39 @@
+# ============================================================
+# DHCP 服务器配置测试用例
+# ============================================================
+
+get_dhcp_scopes:
+  id: "get_dhcp_scopes"
+  title: "获取 DHCP 作用域列表"
+  initial: "防火墙已启动，DHCP 服务配置可访问"
+  steps:
+    - "发送 GET 请求到 /sonicos/dhcp/server/scope"
+    - "验证响应状态码为 200"
+  result: "成功获取 DHCP 作用域列表"
+  marks: [smoke, regression, dhcp, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null
+
+create_dhcp_scope:
+  id: "create_dhcp_scope"
+  title: "创建 DHCP 作用域"
+  initial: "防火墙已启动，X2 接口配置为 LAN 静态 IP"
+  steps:
+    - "发送 POST 请求在 X2 接口上创建 DHCP 作用域，地址池 10.2.3.100-10.2.3.200"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "DHCP 作用域创建成功"
+  marks: [regression, dhcp]
+  method: "POST"
+  payload:
+    dhcp_scopes:
+      - interface: "X2"
+        enabled: true
+        range:
+          begin: "10.2.3.100"
+          end: "10.2.3.200"
+        gateway: "10.2.3.1"
+        lease_time: 86400
+  expected_status: 200
+  teardown: null

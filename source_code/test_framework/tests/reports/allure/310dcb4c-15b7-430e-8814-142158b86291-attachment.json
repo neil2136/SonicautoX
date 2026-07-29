@@ -1,0 +1,11 @@
+{
+  "id": "get_all_interfaces",
+  "title": "获取所有接口列表",
+  "initial": "防火墙已启动，API 认证已完成",
+  "steps": [
+    "发送 GET 请求到 /sonicos/interfaces/ipv4 获取所有接口",
+    "验证响应状态码为 200",
+    "验证响应中包含 interfaces 字段"
+  ],
+  "result": "成功获取接口列表，响应包含 interfaces 数组"
+}

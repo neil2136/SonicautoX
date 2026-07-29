@@ -1,0 +1,22 @@
+============================================================
+[TESTPLAN] zones_get_by_name
+  Title   : 按名称获取区域
+  Initial : 防火墙正常运行，区域 test_zone 存在
+  Steps   :
+    1. 发送 GET 请求到 /api/sonicos/zones/name/test_zone
+    2. 验证响应状态码为 200
+  Expected: 返回指定区域信息，status.success 为 true
+============================================================
+2026-07-17 06:26:12 - INFO - INFO - ============================================================
+[TESTPLAN] zones_get_by_name
+  Title   : 按名称获取区域
+  Initial : 防火墙正常运行，区域 test_zone 存在
+  Steps   :
+    1. 发送 GET 请求到 /api/sonicos/zones/name/test_zone
+    2. 验证响应状态码为 200
+  Expected: 返回指定区域信息，status.success 为 true
+============================================================
+  Step 1: 发送 GET 请求到 /api/sonicos/zones/name/test_zone
+2026-07-17 06:26:12 - INFO - INFO - >>> GET https://10.8.105.173:443/api/sonicos/zones
+2026-07-17 06:26:12 - INFO - INFO - <<< 200
+  Step 2: 验证响应状态码为 200

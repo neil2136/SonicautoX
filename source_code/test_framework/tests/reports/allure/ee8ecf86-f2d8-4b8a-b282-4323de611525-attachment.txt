@@ -1,0 +1,11 @@
+[32mINFO    [0m INFO:logger.py:32 ============================================================
+[TESTPLAN] zones_put
+  Title   : 全量更新区域列表
+  Initial : 防火墙正常运行
+  Steps   :
+    1. 发送 PUT 请求到 /api/sonicos/zones，body 包含完整区域列表
+    2. 验证响应状态码为 200
+  Expected: 区域列表全量更新成功，status.success 为 true
+============================================================
+[32mINFO    [0m INFO:logger.py:32 >>> PUT https://10.8.105.173:443/api/sonicos/zones/name/None
+[31m[1mERROR   [0m INFO:logger.py:38 <<< 404 {"status":{"success":false,"cli":{"mode":"config_mode","depth":1,"command":"zone name None","configuring":true,"pending_config":false,"restart_required":"FALSE"},"info":[{"level":"error","code":"E_NOT_FOUND","message":"Command 'zone name None' is not found"}]}}

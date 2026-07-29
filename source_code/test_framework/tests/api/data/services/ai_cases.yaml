@@ -1,0 +1,100 @@
+# ============================================================
+# 服务对象测试用例
+# ============================================================
+
+get_all_services:
+  id: "get_all_services"
+  title: "获取所有服务对象"
+  initial: "防火墙已启动，默认服务对象已存在（HTTP/HTTPS/FTP 等）"
+  steps:
+    - "发送 GET 请求到 /sonicos/service-objects"
+    - "验证响应状态码为 200"
+    - "验证响应包含 service_objects 字段"
+  result: "成功获取服务对象列表"
+  marks: [smoke, regression, services, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null
+
+create_tcp_service:
+  id: "create_tcp_service"
+  title: "创建 TCP 端口服务对象"
+  initial: "防火墙已启动，TEST_SVC_TCP_8080 服务不存在"
+  steps:
+    - "发送 POST 请求创建 TCP 8080 端口服务对象"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_SVC_TCP_8080 服务对象创建成功"
+  marks: [smoke, regression, services]
+  method: "POST"
+  payload:
+    service_objects:
+      - name: "TEST_SVC_TCP_8080"
+        port:
+          tcp:
+            begin: 8080
+            end: 8080
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/service-objects/name/TEST_SVC_TCP_8080"
+
+create_udp_service:
+  id: "create_udp_service"
+  title: "创建 UDP 端口服务对象"
+  initial: "防火墙已启动，TEST_SVC_UDP_53 服务不存在"
+  steps:
+    - "发送 POST 请求创建 UDP 53 端口（DNS）服务对象"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_SVC_UDP_53 服务对象创建成功"
+  marks: [regression, services]
+  method: "POST"
+  payload:
+    service_objects:
+      - name: "TEST_SVC_UDP_53"
+        port:
+          udp:
+            begin: 53
+            end: 53
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/service-objects/name/TEST_SVC_UDP_53"
+
+create_tcp_range_service:
+  id: "create_tcp_range_service"
+  title: "创建 TCP 端口范围服务对象"
+  initial: "防火墙已启动，TEST_SVC_TCP_RANGE 服务不存在"
+  steps:
+    - "发送 POST 请求创建 TCP 8000-8100 端口范围服务对象"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_SVC_TCP_RANGE 创建成功，端口范围 8000-8100"
+  marks: [regression, services]
+  method: "POST"
+  payload:
+    service_objects:
+      - name: "TEST_SVC_TCP_RANGE"
+        port:
+          tcp:
+            begin: 8000
+            end: 8100
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/service-objects/name/TEST_SVC_TCP_RANGE"
+
+delete_nonexistent_service:
+  id: "delete_nonexistent_service"
+  title: "删除不存在的服务对象（负向）"
+  initial: "防火墙已启动，SVC_NOT_EXIST 不存在"
+  steps:
+    - "发送 DELETE 请求删除不存在的服务对象"
+    - "验证防火墙返回 404"
+  result: "防火墙返回 404"
+  marks: [regression, negative, services]
+  method: "DELETE"
+  name: "SVC_NOT_EXIST"
+  expected_status: 404
+  teardown: null

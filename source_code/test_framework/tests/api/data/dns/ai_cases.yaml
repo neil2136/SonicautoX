@@ -1,0 +1,16 @@
+# ============================================================
+# DNS 配置测试用例
+# ============================================================
+
+get_dns_config:
+  id: "get_dns_config"
+  title: "获取 DNS 配置"
+  initial: "防火墙已启动，DNS 配置可访问"
+  steps:
+    - "发送 GET 请求到 /sonicos/dns"
+    - "验证响应状态码为 200"
+  result: "成功获取 DNS 配置"
+  marks: [smoke, regression, dns, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null

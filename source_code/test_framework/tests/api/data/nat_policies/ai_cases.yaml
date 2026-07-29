@@ -1,0 +1,69 @@
+# ============================================================
+# NAT 策略测试用例
+# ============================================================
+
+get_all_nat_policies:
+  id: "get_all_nat_policies"
+  title: "获取所有 NAT 策略"
+  initial: "防火墙已启动，默认 NAT 策略已存在"
+  steps:
+    - "发送 GET 请求到 /sonicos/nat-policies/ipv4"
+    - "验证响应状态码为 200"
+    - "验证响应包含 nat_policies 字段"
+  result: "成功获取 NAT 策略列表"
+  marks: [smoke, regression, nat, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null
+
+create_snat_policy:
+  id: "create_snat_policy"
+  title: "创建源 NAT 策略（SNAT）"
+  initial: "防火墙已启动，TEST_SNAT_01 策略不存在"
+  steps:
+    - "发送 POST 请求创建 LAN→WAN 的源 NAT 策略"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_SNAT_01 源 NAT 策略创建成功"
+  marks: [smoke, regression, nat]
+  method: "POST"
+  payload:
+    nat_policies:
+      - ipv4:
+          name: "TEST_SNAT_01"
+          inbound_interface: "Any"
+          outbound_interface: "X1"
+          source:
+            original:
+              any: true
+            translated:
+              interface: true
+          destination:
+            original:
+              any: true
+            translated:
+              original: true
+          service:
+            original:
+              any: true
+            translated:
+              original: true
+          enable: true
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/nat-policies/ipv4/name/TEST_SNAT_01"
+
+delete_nonexistent_nat:
+  id: "delete_nonexistent_nat"
+  title: "删除不存在的 NAT 策略（负向）"
+  initial: "防火墙已启动，NAT_NOT_EXIST 不存在"
+  steps:
+    - "发送 DELETE 请求删除不存在的 NAT 策略"
+    - "验证防火墙返回 404"
+  result: "防火墙返回 404"
+  marks: [regression, negative, nat]
+  method: "DELETE"
+  name: "NAT_NOT_EXIST"
+  expected_status: 404
+  teardown: null

@@ -1,0 +1,53 @@
+# ============================================================
+# 本地用户管理测试用例
+# ============================================================
+
+get_all_users:
+  id: "get_all_users"
+  title: "获取所有本地用户"
+  initial: "防火墙已启动，admin 用户已存在"
+  steps:
+    - "发送 GET 请求到 /sonicos/users/local"
+    - "验证响应状态码为 200"
+  result: "成功获取本地用户列表"
+  marks: [smoke, regression, users, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null
+
+create_local_user:
+  id: "create_local_user"
+  title: "创建本地用户"
+  initial: "防火墙已启动，test_user_01 用户不存在"
+  steps:
+    - "发送 POST 请求创建本地用户 test_user_01"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "test_user_01 用户创建成功"
+  marks: [regression, users]
+  method: "POST"
+  payload:
+    users:
+      - user:
+          name: "test_user_01"
+          password: "Test@123456"
+          membership:
+            - "Everyone"
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/users/local/name/test_user_01"
+
+delete_nonexistent_user:
+  id: "delete_nonexistent_user"
+  title: "删除不存在的用户（负向）"
+  initial: "防火墙已启动，USER_NOT_EXIST 不存在"
+  steps:
+    - "发送 DELETE 请求删除不存在的用户"
+    - "验证防火墙返回 404"
+  result: "防火墙返回 404"
+  marks: [regression, negative, users]
+  method: "DELETE"
+  name: "USER_NOT_EXIST"
+  expected_status: 404
+  teardown: null

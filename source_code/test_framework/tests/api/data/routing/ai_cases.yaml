@@ -1,0 +1,40 @@
+# ============================================================
+# 静态路由测试用例
+# ============================================================
+
+get_all_routes:
+  id: "get_all_routes"
+  title: "获取所有静态路由"
+  initial: "防火墙已启动，默认路由已存在"
+  steps:
+    - "发送 GET 请求到 /sonicos/routing/ipv4"
+    - "验证响应状态码为 200"
+  result: "成功获取路由列表"
+  marks: [smoke, regression, routing, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null
+
+create_static_route:
+  id: "create_static_route"
+  title: "创建静态路由"
+  initial: "防火墙已启动，到 10.99.0.0/24 的路由不存在"
+  steps:
+    - "发送 POST 请求创建到 10.99.0.0/24 经 X1 网关的静态路由"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "静态路由创建成功"
+  marks: [smoke, regression, routing]
+  method: "POST"
+  payload:
+    routing_policies:
+      - ipv4:
+          destination:
+            subnet: "10.99.0.0"
+            mask: "255.255.255.0"
+          gateway:
+            ip: "10.8.105.1"
+          interface: "X1"
+          metric: 10
+  expected_status: 200
+  teardown: null

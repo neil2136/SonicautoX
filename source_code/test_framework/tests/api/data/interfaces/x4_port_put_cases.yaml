@@ -1,0 +1,63 @@
+interfaces_x4_lan_put:
+  id: "interfaces_x4_lan_put"
+  title: "PUT X4接口配置为LAN zone，IP 192.168.4.168/24"
+  initial: "防火墙已正常启动，X4接口未分配zone和IP"
+  steps:
+    - "发送PUT请求，将X4接口配置为LAN zone，IP 192.168.4.168/24"
+    - "验证响应状态码200且status.success为true"
+  result: "PUT成功，返回status.success=true，info[0].code=E_OK"
+  marks: [smoke]
+  method: "PUT"
+  endpoint: "/api/sonicos/interfaces/ipv4/name/X4"
+  expected_status: 200
+  expected_fields:
+    status.success: true
+    status.info[0].code: E_OK
+  payload:
+    interfaces:
+      - ipv4:
+          name: "X4"
+          ip_assignment:
+            zone: "LAN"
+            mode:
+              static:
+                ip: "192.168.4.168"
+                netmask: "255.255.255.0"
+  teardown: null
+
+interfaces_x4_lan_get_verify:
+  id: "interfaces_x4_lan_get_verify"
+  title: "GET验证X4接口zone=LAN且IP=192.168.4.168"
+  initial: "X4接口已通过PUT配置为LAN zone"
+  steps:
+    - "发送GET请求获取X4接口配置"
+    - "验证interfaces[0].ipv4.ip_assignment.zone=LAN"
+    - "验证interfaces[0].ipv4.ip_assignment.mode.static.ip=192.168.4.168"
+  result: "GET成功返回接口配置，zone和IP与预期一致"
+  marks: [smoke]
+  method: "GET"
+  endpoint: "/api/sonicos/interfaces/ipv4/name/X4"
+  expected_status: 200
+  expected_fields:
+    interfaces[0].ipv4.ip_assignment.zone: "LAN"
+    interfaces[0].ipv4.ip_assignment.mode.static.ip: "192.168.4.168"
+  setup: null
+  teardown: null
+
+interfaces_x4_get_nonexistent:
+  id: "interfaces_x4_get_nonexistent"
+  title: "GET不存在的接口名称返回400 E_NO_MATCH"
+  initial: "防火墙正常运行"
+  steps:
+    - "发送GET请求，使用不存在的接口名Nonexistent"
+    - "验证响应状态码为400，错误码为E_NO_MATCH"
+  result: "返回400，status.success=false，info[0].code=E_NO_MATCH"
+  marks: [negative]
+  method: "GET"
+  endpoint: "/api/sonicos/interfaces/ipv4/name/Nonexistent"
+  expected_status: 400
+  expected_fields:
+    status.success: false
+    status.info[0].code: "E_NO_MATCH"
+  setup: null
+  teardown: null

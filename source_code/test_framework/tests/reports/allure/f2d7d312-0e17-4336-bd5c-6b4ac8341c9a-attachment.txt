@@ -1,0 +1,11 @@
+[32mINFO    [0m INFO:logger.py:32 ============================================================
+[TESTPLAN] get_reporting_zones_list
+  Title   : 获取所有报告区域列表
+  Initial : 防火墙正常运行
+  Steps   :
+    1. 发送 GET 请求到 /api/sonicos/reporting/zones
+    2. 验证响应状态码为 200
+  Expected: 返回报告区域列表，status.success 为 true
+============================================================
+[32mINFO    [0m INFO:logger.py:32 >>> GET https://10.8.105.173:443/api/sonicos/zones
+[32mINFO    [0m INFO:logger.py:32 <<< 200

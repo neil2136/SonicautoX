@@ -1,0 +1,72 @@
+# ============================================================
+# 地址组测试用例
+# ============================================================
+
+get_all_address_groups:
+  id: "get_all_address_groups"
+  title: "获取所有地址组列表"
+  initial: "防火墙已启动，默认地址组已存在"
+  steps:
+    - "发送 GET 请求到 /sonicos/address-groups/ipv4"
+    - "验证响应状态码为 200"
+  result: "成功获取地址组列表"
+  marks: [smoke, regression, address_groups, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null
+
+create_address_group_empty:
+  id: "create_address_group_empty"
+  title: "创建空地址组"
+  initial: "防火墙已启动，TEST_GROUP_01 地址组不存在"
+  steps:
+    - "发送 POST 请求创建空地址组 TEST_GROUP_01"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_GROUP_01 空地址组创建成功"
+  marks: [smoke, regression, address_groups]
+  method: "POST"
+  payload:
+    address_groups:
+      - ipv4:
+          name: "TEST_GROUP_01"
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/address-groups/ipv4/name/TEST_GROUP_01"
+
+create_address_group_with_member:
+  id: "create_address_group_with_member"
+  title: "创建包含成员的地址组"
+  initial: "防火墙已启动，LAN Primary Subnet 地址对象已存在"
+  steps:
+    - "发送 POST 请求创建地址组 TEST_GROUP_02，包含 LAN Primary Subnet"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_GROUP_02 地址组创建成功，包含指定成员"
+  marks: [regression, address_groups]
+  method: "POST"
+  payload:
+    address_groups:
+      - ipv4:
+          name: "TEST_GROUP_02"
+          address_object:
+            - ipv4: "LAN Primary Subnet"
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/address-groups/ipv4/name/TEST_GROUP_02"
+
+delete_nonexistent_group:
+  id: "delete_nonexistent_group"
+  title: "删除不存在的地址组（负向）"
+  initial: "防火墙已启动，GROUP_NOT_EXIST 不存在"
+  steps:
+    - "发送 DELETE 请求删除不存在的地址组"
+    - "验证防火墙返回 404"
+  result: "防火墙返回 404"
+  marks: [regression, negative, address_groups]
+  method: "DELETE"
+  name: "GROUP_NOT_EXIST"
+  expected_status: 404
+  teardown: null

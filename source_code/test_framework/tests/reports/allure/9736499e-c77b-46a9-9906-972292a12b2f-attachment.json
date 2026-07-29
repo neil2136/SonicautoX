@@ -1,0 +1,10 @@
+{
+  "id": "configure_interface_invalid_zone",
+  "title": "配置接口使用不存在的安全区域（负向）",
+  "initial": "防火墙已启动，FAKE_ZONE 区域不存在",
+  "steps": [
+    "发送 PUT 请求，zone 使用不存在的 FAKE_ZONE",
+    "验证防火墙拒绝请求，响应状态码为 400"
+  ],
+  "result": "防火墙返回 400 错误"
+}

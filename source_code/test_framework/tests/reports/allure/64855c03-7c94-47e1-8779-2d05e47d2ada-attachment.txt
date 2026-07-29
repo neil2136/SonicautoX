@@ -1,0 +1,10 @@
+[32mINFO    [0m INFO:logger.py:32 ============================================================
+[TESTPLAN] zones_patch_by_uuid
+  Title   : 按 UUID 局部更新区域
+  Initial : 防火墙正常运行
+  Steps   :
+    1. 执行 setup：POST 创建区域 test_zone
+    2. 发送 PATCH 请求到 /api/sonicos/zones/uuid/abc123，body 包含要局部修改的字段
+    3. 验证响应状态码为 200
+  Expected: 区域局部更新成功，status.success 为 true
+============================================================

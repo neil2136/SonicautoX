@@ -1,0 +1,41 @@
+# ============================================================
+# VPN 策略测试用例
+# ============================================================
+
+get_all_vpn_policies:
+  id: "get_all_vpn_policies"
+  title: "获取所有 VPN 策略"
+  initial: "防火墙已启动"
+  steps:
+    - "发送 GET 请求到 /sonicos/vpn/policies/tunnel-interface"
+    - "验证响应状态码为 200"
+  result: "成功获取 VPN 策略列表"
+  marks: [smoke, regression, vpn, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null
+
+create_vpn_tunnel_policy:
+  id: "create_vpn_tunnel_policy"
+  title: "创建 VPN 隧道接口策略"
+  initial: "防火墙已启动，TEST_VPN_01 策略不存在"
+  steps:
+    - "发送 POST 请求创建 VPN 隧道接口策略"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_VPN_01 VPN 策略创建成功"
+  marks: [regression, vpn]
+  method: "POST"
+  payload:
+    vpn_policies:
+      - tunnel_interface:
+          name: "TEST_VPN_01"
+          auth_method: "psk"
+          psk: "TestSecret123!"
+          local_gateway: "X1"
+          remote_gateway: "203.0.113.1"
+          enable: true
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/vpn/policies/tunnel-interface/name/TEST_VPN_01"

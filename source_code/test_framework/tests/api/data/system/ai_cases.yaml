@@ -1,0 +1,17 @@
+# ============================================================
+# 系统设置测试用例
+# ============================================================
+
+get_system_info:
+  id: "get_system_info"
+  title: "获取系统信息"
+  initial: "防火墙已启动，API 认证已完成"
+  steps:
+    - "发送 GET 请求到 /sonicos/system"
+    - "验证响应状态码为 200"
+    - "验证响应包含系统信息字段"
+  result: "成功获取防火墙系统信息"
+  marks: [smoke, regression, system, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null

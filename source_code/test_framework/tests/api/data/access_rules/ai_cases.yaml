@@ -1,0 +1,310 @@
+# ============================================================
+# 访问控制规则（IPv4）测试用例
+# 前置条件：LAN/WAN/DMZ 区域已存在，LAN Subnets 地址组已存在
+# ============================================================
+
+get_all_access_rules:
+  id: "get_all_access_rules"
+  title: "获取所有访问控制规则"
+  initial: "防火墙已启动，默认规则集已存在"
+  steps:
+    - "发送 GET 请求到 /sonicos/access-rules/ipv4"
+    - "验证响应状态码为 200"
+    - "验证响应包含 access_rules 字段"
+  result: "成功获取规则列表"
+  marks: [smoke, regression, access_rules, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null
+
+# ── 创建允许规则 ──────────────────────────────────────────────
+
+create_allow_lan_to_wan:
+  id: "create_allow_lan_to_wan"
+  title: "创建允许 LAN→WAN 访问规则"
+  initial: "防火墙已启动，TEST_ALLOW_LAN_WAN 规则不存在"
+  steps:
+    - "发送 POST 请求创建允许 LAN→WAN 的访问规则"
+    - "验证响应状态码为 200 且 status.success 为 true"
+    - "提交待处理配置 (post_pending_config)"
+    - "GET 验证规则已存在于规则列表"
+  result: "规则 TEST_ALLOW_LAN_WAN 创建成功，允许 LAN 到 WAN 的访问"
+  marks: [smoke, regression, access_rules]
+  method: "POST"
+  payload:
+    access_rules:
+      - ipv4:
+          name: "TEST_ALLOW_LAN_WAN"
+          action: "allow"
+          enable: true
+          from: "LAN"
+          to: "WAN"
+          source:
+            address:
+              any: true
+            port:
+              any: true
+          destination:
+            address:
+              any: true
+          service:
+            any: true
+          logging: true
+  expected_status: 200
+  expected_fields:
+    status.success: true
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/access-rules/ipv4/name/TEST_ALLOW_LAN_WAN"
+
+create_allow_lan_to_dmz:
+  id: "create_allow_lan_to_dmz"
+  title: "创建允许 LAN→DMZ 访问规则"
+  initial: "防火墙已启动，TEST_ALLOW_LAN_DMZ 规则不存在"
+  steps:
+    - "发送 POST 请求创建允许 LAN→DMZ 的访问规则"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "规则 TEST_ALLOW_LAN_DMZ 创建成功"
+  marks: [regression, access_rules]
+  method: "POST"
+  payload:
+    access_rules:
+      - ipv4:
+          name: "TEST_ALLOW_LAN_DMZ"
+          action: "allow"
+          enable: true
+          from: "LAN"
+          to: "DMZ"
+          source:
+            address:
+              any: true
+            port:
+              any: true
+          destination:
+            address:
+              any: true
+          service:
+            any: true
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/access-rules/ipv4/name/TEST_ALLOW_LAN_DMZ"
+
+create_allow_dmz_to_wan:
+  id: "create_allow_dmz_to_wan"
+  title: "创建允许 DMZ→WAN 访问规则"
+  initial: "防火墙已启动，TEST_ALLOW_DMZ_WAN 规则不存在"
+  steps:
+    - "发送 POST 请求创建允许 DMZ→WAN 的访问规则"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "规则 TEST_ALLOW_DMZ_WAN 创建成功"
+  marks: [regression, access_rules]
+  method: "POST"
+  payload:
+    access_rules:
+      - ipv4:
+          name: "TEST_ALLOW_DMZ_WAN"
+          action: "allow"
+          enable: true
+          from: "DMZ"
+          to: "WAN"
+          source:
+            address:
+              any: true
+            port:
+              any: true
+          destination:
+            address:
+              any: true
+          service:
+            any: true
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/access-rules/ipv4/name/TEST_ALLOW_DMZ_WAN"
+
+# ── 创建拒绝规则 ──────────────────────────────────────────────
+
+create_deny_wan_to_lan:
+  id: "create_deny_wan_to_lan"
+  title: "创建拒绝 WAN→LAN 访问规则"
+  initial: "防火墙已启动，TEST_DENY_WAN_LAN 规则不存在"
+  steps:
+    - "发送 POST 请求创建拒绝 WAN→LAN 的访问规则"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "规则 TEST_DENY_WAN_LAN 创建成功，拒绝 WAN 到 LAN 的访问"
+  marks: [smoke, regression, access_rules]
+  method: "POST"
+  payload:
+    access_rules:
+      - ipv4:
+          name: "TEST_DENY_WAN_LAN"
+          action: "deny"
+          enable: true
+          from: "WAN"
+          to: "LAN"
+          source:
+            address:
+              any: true
+            port:
+              any: true
+          destination:
+            address:
+              any: true
+          service:
+            any: true
+          logging: true
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/access-rules/ipv4/name/TEST_DENY_WAN_LAN"
+
+create_deny_all_rule:
+  id: "create_deny_all_rule"
+  title: "创建全局拒绝规则"
+  initial: "防火墙已启动，TEST_DENY_ALL 规则不存在"
+  steps:
+    - "发送 POST 请求创建全局拒绝规则（低优先级）"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "全局拒绝规则 TEST_DENY_ALL 创建成功"
+  marks: [regression, access_rules]
+  method: "POST"
+  payload:
+    access_rules:
+      - ipv4:
+          name: "TEST_DENY_ALL"
+          action: "deny"
+          enable: true
+          from: "Any"
+          to: "Any"
+          source:
+            address:
+              any: true
+            port:
+              any: true
+          destination:
+            address:
+              any: true
+          service:
+            any: true
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/access-rules/ipv4/name/TEST_DENY_ALL"
+
+# ── 禁用/启用规则 ─────────────────────────────────────────────
+
+create_disabled_rule:
+  id: "create_disabled_rule"
+  title: "创建禁用状态的访问规则"
+  initial: "防火墙已启动，TEST_DISABLED_RULE 规则不存在"
+  steps:
+    - "发送 POST 请求创建 enable=false 的访问规则"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "禁用规则 TEST_DISABLED_RULE 创建成功"
+  marks: [regression, access_rules]
+  method: "POST"
+  payload:
+    access_rules:
+      - ipv4:
+          name: "TEST_DISABLED_RULE"
+          action: "allow"
+          enable: false
+          from: "LAN"
+          to: "WAN"
+          source:
+            address:
+              any: true
+            port:
+              any: true
+          destination:
+            address:
+              any: true
+          service:
+            any: true
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/access-rules/ipv4/name/TEST_DISABLED_RULE"
+
+# ── 负向测试 ──────────────────────────────────────────────────
+
+create_rule_invalid_zone:
+  id: "create_rule_invalid_zone"
+  title: "使用不存在的 Zone 创建规则（负向）"
+  initial: "防火墙已启动，NONEXISTENT_ZONE 区域不存在"
+  steps:
+    - "发送 POST 请求，from 字段使用不存在的区域名称"
+    - "验证防火墙返回 400 错误"
+  result: "防火墙拒绝无效区域的规则创建，返回 400"
+  marks: [regression, negative, access_rules]
+  method: "POST"
+  payload:
+    access_rules:
+      - ipv4:
+          name: "TEST_BAD_ZONE_RULE"
+          action: "allow"
+          enable: true
+          from: "NONEXISTENT_ZONE"
+          to: "WAN"
+          source:
+            address:
+              any: true
+            port:
+              any: true
+          destination:
+            address:
+              any: true
+          service:
+            any: true
+  expected_status: 400
+  teardown: null
+
+create_duplicate_rule:
+  id: "create_duplicate_rule"
+  title: "创建重名访问规则（负向）"
+  initial: "防火墙已启动，LAN_TO_WAN_DUPLICATE 规则需提前存在（通过 module fixture 创建）"
+  steps:
+    - "发送 POST 请求尝试创建与已有规则同名的规则"
+    - "验证防火墙返回 4xx 错误"
+  result: "防火墙拒绝重复规则名称"
+  marks: [regression, negative, access_rules]
+  method: "POST"
+  payload:
+    access_rules:
+      - ipv4:
+          name: "LAN_TO_WAN_DUPLICATE"
+          action: "allow"
+          from: "LAN"
+          to: "WAN"
+          source:
+            address:
+              any: true
+            port:
+              any: true
+          destination:
+            address:
+              any: true
+          service:
+            any: true
+  expected_status: 400
+  teardown: null
+
+delete_nonexistent_rule:
+  id: "delete_nonexistent_rule"
+  title: "删除不存在的规则（负向）"
+  initial: "防火墙已启动，RULE_NOT_EXIST 规则不存在"
+  steps:
+    - "发送 DELETE 请求删除不存在的访问规则"
+    - "验证防火墙返回 404 错误"
+  result: "防火墙返回 404"
+  marks: [regression, negative, access_rules]
+  method: "DELETE"
+  name: "RULE_NOT_EXIST"
+  expected_status: 404
+  teardown: null

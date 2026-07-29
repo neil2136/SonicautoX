@@ -1,0 +1,249 @@
+# ============================================================
+# 地址对象测试用例
+# 覆盖：Host/Network/Range/FQDN 类型，IPv4，负向测试
+# ============================================================
+
+get_all_address_objects:
+  id: "get_all_address_objects"
+  title: "获取所有地址对象列表"
+  initial: "防火墙已启动，默认地址对象已存在"
+  steps:
+    - "发送 GET 请求到 /sonicos/address-objects/ipv4"
+    - "验证响应状态码为 200"
+    - "验证响应包含 address_objects 字段"
+  result: "成功获取地址对象列表"
+  marks: [smoke, regression, address_objects, parallel_safe]
+  method: "GET"
+  expected_status: 200
+  teardown: null
+
+# ── Host 类型 ─────────────────────────────────────────────────
+
+create_host_object_01:
+  id: "create_host_object_01"
+  title: "创建 Host 类型地址对象"
+  initial: "防火墙已启动，TEST_HOST_01 对象不存在"
+  steps:
+    - "发送 POST 请求创建 Host 类型地址对象 TEST_HOST_01，IP=192.168.1.100"
+    - "验证响应状态码为 200 且 status.success 为 true"
+    - "提交待处理配置 (post_pending_config)"
+    - "GET 验证对象已创建"
+  result: "TEST_HOST_01 地址对象创建成功，IP=192.168.1.100"
+  marks: [smoke, regression, address_objects]
+  method: "POST"
+  payload:
+    address_objects:
+      - ipv4:
+          name: "TEST_HOST_01"
+          zone: "LAN"
+          host:
+            ip: "192.168.1.100"
+  expected_status: 200
+  expected_fields:
+    status.success: true
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/address-objects/ipv4/name/TEST_HOST_01"
+
+create_host_object_02:
+  id: "create_host_object_02"
+  title: "创建第二个 Host 类型地址对象"
+  initial: "防火墙已启动，TEST_HOST_02 对象不存在"
+  steps:
+    - "发送 POST 请求创建 Host 类型地址对象 TEST_HOST_02，IP=10.0.0.50"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_HOST_02 地址对象创建成功"
+  marks: [regression, address_objects]
+  method: "POST"
+  payload:
+    address_objects:
+      - ipv4:
+          name: "TEST_HOST_02"
+          zone: "LAN"
+          host:
+            ip: "10.0.0.50"
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/address-objects/ipv4/name/TEST_HOST_02"
+
+create_host_wan_zone:
+  id: "create_host_wan_zone"
+  title: "创建 WAN 区域 Host 地址对象"
+  initial: "防火墙已启动"
+  steps:
+    - "发送 POST 请求创建 WAN 区域 Host 对象 TEST_WAN_HOST，IP=8.8.8.8"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_WAN_HOST 创建成功，IP=8.8.8.8，区域=WAN"
+  marks: [regression, address_objects]
+  method: "POST"
+  payload:
+    address_objects:
+      - ipv4:
+          name: "TEST_WAN_HOST"
+          zone: "WAN"
+          host:
+            ip: "8.8.8.8"
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/address-objects/ipv4/name/TEST_WAN_HOST"
+
+# ── Network 类型 ──────────────────────────────────────────────
+
+create_network_object_01:
+  id: "create_network_object_01"
+  title: "创建 Network 类型地址对象"
+  initial: "防火墙已启动，TEST_NET_01 对象不存在"
+  steps:
+    - "发送 POST 请求创建 Network 类型对象 TEST_NET_01，网段=192.168.10.0/24"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_NET_01 网络对象创建成功"
+  marks: [smoke, regression, address_objects]
+  method: "POST"
+  payload:
+    address_objects:
+      - ipv4:
+          name: "TEST_NET_01"
+          zone: "LAN"
+          network:
+            subnet: "192.168.10.0"
+            mask: "255.255.255.0"
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/address-objects/ipv4/name/TEST_NET_01"
+
+create_network_object_class_b:
+  id: "create_network_object_class_b"
+  title: "创建 B 类网络地址对象"
+  initial: "防火墙已启动，TEST_NET_CLASSB 对象不存在"
+  steps:
+    - "发送 POST 请求创建网络对象，网段=172.16.0.0/16"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_NET_CLASSB 创建成功，网段=172.16.0.0/16"
+  marks: [regression, address_objects]
+  method: "POST"
+  payload:
+    address_objects:
+      - ipv4:
+          name: "TEST_NET_CLASSB"
+          zone: "LAN"
+          network:
+            subnet: "172.16.0.0"
+            mask: "255.255.0.0"
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/address-objects/ipv4/name/TEST_NET_CLASSB"
+
+# ── Range 类型 ────────────────────────────────────────────────
+
+create_range_object_01:
+  id: "create_range_object_01"
+  title: "创建 Range 类型地址对象"
+  initial: "防火墙已启动，TEST_RANGE_01 对象不存在"
+  steps:
+    - "发送 POST 请求创建 Range 类型对象，范围=192.168.1.10-192.168.1.50"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_RANGE_01 范围对象创建成功"
+  marks: [smoke, regression, address_objects]
+  method: "POST"
+  payload:
+    address_objects:
+      - ipv4:
+          name: "TEST_RANGE_01"
+          zone: "LAN"
+          range:
+            begin: "192.168.1.10"
+            end: "192.168.1.50"
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/address-objects/ipv4/name/TEST_RANGE_01"
+
+# ── FQDN 类型 ─────────────────────────────────────────────────
+
+create_fqdn_object_01:
+  id: "create_fqdn_object_01"
+  title: "创建 FQDN 类型地址对象"
+  initial: "防火墙已启动，TEST_FQDN_01 对象不存在"
+  steps:
+    - "发送 POST 请求创建 FQDN 类型对象，域名=example.com"
+    - "验证响应状态码为 200"
+    - "提交待处理配置 (post_pending_config)"
+  result: "TEST_FQDN_01 FQDN 对象创建成功"
+  marks: [regression, address_objects]
+  method: "POST"
+  payload:
+    address_objects:
+      - ipv4:
+          name: "TEST_FQDN_01"
+          zone: "WAN"
+          fqdn:
+            domain: "example.com"
+  expected_status: 200
+  teardown:
+    method: "DELETE"
+    endpoint: "/sonicos/address-objects/ipv4/name/TEST_FQDN_01"
+
+# ── 负向测试 ──────────────────────────────────────────────────
+
+create_duplicate_address_object:
+  id: "create_duplicate_address_object"
+  title: "创建重名地址对象（负向）"
+  initial: "防火墙已启动，LAN Primary Subnet 对象已存在"
+  steps:
+    - "发送 POST 请求尝试创建与已有对象同名的地址对象"
+    - "验证防火墙拒绝请求，返回 4xx 错误"
+  result: "防火墙拒绝重复创建"
+  marks: [regression, negative, address_objects]
+  method: "POST"
+  payload:
+    address_objects:
+      - ipv4:
+          name: "LAN Primary Subnet"
+          zone: "LAN"
+          host:
+            ip: "10.0.0.1"
+  expected_status: 400
+  teardown: null
+
+create_invalid_ip_address_object:
+  id: "create_invalid_ip_address_object"
+  title: "创建无效 IP 的地址对象（负向）"
+  initial: "防火墙已启动"
+  steps:
+    - "发送 POST 请求，host.ip 使用无效格式"
+    - "验证防火墙返回 400 错误"
+  result: "防火墙拒绝无效 IP，返回 400"
+  marks: [regression, negative, address_objects]
+  method: "POST"
+  payload:
+    address_objects:
+      - ipv4:
+          name: "TEST_INVALID_IP"
+          zone: "LAN"
+          host:
+            ip: "999.0.0.1"
+  expected_status: 400
+  teardown: null
+
+delete_nonexistent_address_object:
+  id: "delete_nonexistent_address_object"
+  title: "删除不存在的地址对象（负向）"
+  initial: "防火墙已启动，NONEXISTENT_OBJ 不存在"
+  steps:
+    - "发送 DELETE 请求删除不存在的地址对象"
+    - "验证防火墙返回 404 错误"
+  result: "防火墙返回 404"
+  marks: [regression, negative, address_objects]
+  method: "DELETE"
+  name: "NONEXISTENT_OBJ"
+  expected_status: 404
+  teardown: null

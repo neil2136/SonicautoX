@@ -1,0 +1,38 @@
+# 核心框架
+pytest==8.0.0
+
+# 报告与覆盖率
+allure-pytest==2.13.2
+allure-python-commons==2.13.2
+pytest-cov==4.1.0
+pytest-html==4.1.0
+
+# 并行执行
+pytest-xdist==3.5.0
+
+# 环境管理
+pytest-env==1.1.0
+python-dotenv==1.0.0
+
+# 防火墙连接
+requests==2.31.0
+paramiko==3.3.0
+netmiko==4.2.0
+
+# 数据验证
+pydantic==2.5.0
+
+# 测试数据（YAML 用例文件）
+PyYAML>=6.0
+
+# 数据库 (CI 主机使用)
+# psycopg2-binary==2.9.9
+# sqlalchemy==2.0.0
+
+# Web 服务 (CI 主机使用)
+# flask==3.0.0
+
+# 代码质量
+black==24.4.2
+ruff==0.1.9
+mypy==1.8.0

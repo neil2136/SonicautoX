@@ -1,0 +1,23 @@
+============================================================
+[TESTPLAN] zones_patch_by_name
+  Title   : 按名称局部更新区域
+  Initial : 防火墙正常运行
+  Steps   :
+    1. 执行 setup：POST 创建区域 test_zone
+    2. 发送 PATCH 请求到 /api/sonicos/zones/name/test_zone，body 包含要局部修改的字段
+    3. 验证响应状态码为 200
+  Expected: 区域局部更新成功，status.success 为 true
+============================================================
+2026-07-17 06:22:32 - INFO - INFO - ============================================================
+[TESTPLAN] zones_patch_by_name
+  Title   : 按名称局部更新区域
+  Initial : 防火墙正常运行
+  Steps   :
+    1. 执行 setup：POST 创建区域 test_zone
+    2. 发送 PATCH 请求到 /api/sonicos/zones/name/test_zone，body 包含要局部修改的字段
+    3. 验证响应状态码为 200
+  Expected: 区域局部更新成功，status.success 为 true
+============================================================
+  Step 1: 执行 setup：POST 创建区域 test_zone
+  Step 2: 发送 PATCH 请求到 /api/sonicos/zones/name/test_zone，body 包含要局部修改的字段
+  Step 3: 验证响应状态码为 200

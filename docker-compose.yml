@@ -1,0 +1,93 @@
+services:
+  db:
+    image: postgres:15-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sonicautox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-please-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-sonicautox}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sonicautox}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: always
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-sonicautox}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-please-change-me}
+    healthcheck:
+      test: rabbitmq-diagnostics -q ping
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: always
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    image: sonicautox-backend
+    restart: always
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://sonicautox:please-change-me@db:5432/sonicautox}
+      DATABASE_SYNC_URL: ${DATABASE_SYNC_URL:-postgresql://sonicautox:please-change-me@db:5432/sonicautox}
+      SECRET_KEY: ${SECRET_KEY:?error: SECRET_KEY is required}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://sonicautox:please-change-me@rabbitmq:5672/}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GLM_API_KEY: ${GLM_API_KEY:-}
+      WORKER_HOST: ${WORKER_HOST:-}
+      WORKER_SSH_USER: ${WORKER_SSH_USER:-}
+      WORKER_SSH_PASS: ${WORKER_SSH_PASS:-}
+      AUTOMATION_BASE_PATH: ${AUTOMATION_BASE_PATH:-/home/test/sonicauto/automation}
+      WORKER_CONTAINER: ${WORKER_CONTAINER:-linux-pytest-worker}
+    volumes:
+      - ./backend:/app
+      - ./source_code/test_framework:/source_code/test_framework:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  frontend:
+    image: node:18-alpine
+    restart: always
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    command: sh -c "npm install --prefer-offline && npm run dev -- --host 0.0.0.0 --port 5173"
+    environment:
+      NODE_ENV: development
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - backend
+      - frontend
+    restart: always
+
+volumes:
+  postgres_data:

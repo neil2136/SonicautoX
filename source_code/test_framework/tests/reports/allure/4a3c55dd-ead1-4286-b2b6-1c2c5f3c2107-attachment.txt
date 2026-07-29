@@ -1,0 +1,26 @@
+============================================================
+[TESTPLAN] configure_x2_different_subnet
+  Title   : 配置 X2 接口为不同子网
+  Initial : 防火墙已启动，X2 接口可被修改
+  Steps   :
+    1. 发送 PUT 请求配置 X2：静态 IP=172.16.100.1/16
+    2. 验证响应状态码为 200
+    3. 提交待处理配置 (post_pending_config)
+  Expected: X2 接口成功配置为 172.16.100.1/16
+============================================================
+2026-07-17 06:23:29 - INFO - INFO - ============================================================
+[TESTPLAN] configure_x2_different_subnet
+  Title   : 配置 X2 接口为不同子网
+  Initial : 防火墙已启动，X2 接口可被修改
+  Steps   :
+    1. 发送 PUT 请求配置 X2：静态 IP=172.16.100.1/16
+    2. 验证响应状态码为 200
+    3. 提交待处理配置 (post_pending_config)
+  Expected: X2 接口成功配置为 172.16.100.1/16
+============================================================
+  Step 1: 发送 PUT 请求配置 X2：静态 IP=172.16.100.1/16
+2026-07-17 06:23:29 - INFO - INFO - >>> PUT https://10.8.105.173:443/api/sonicos/interfaces/ipv4/name/X2
+2026-07-17 06:23:29 - INFO - INFO - <<< 200
+  Step 2: 验证响应状态码为 200
+  Step 3: 提交待处理配置 (post_pending_config)
+2026-07-17 06:23:30 - INFO - INFO - Pending settings committed.
