@@ -23,6 +23,9 @@
 - [11. 常见问题](#11-常见问题)
 
 ---
+<img width="1428" height="931" alt="image" src="https://github.com/user-attachments/assets/24865471-f78f-418d-8c53-b61ed45a8eb1" />
+
+
 
 ## 1. 项目概述
 
