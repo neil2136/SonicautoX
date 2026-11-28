@@ -11,6 +11,12 @@ build/
 venv/
 .venv/
 *.egg
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+.coverage.*
 
 # Alembic
 backend/alembic/versions/*.pyc
@@ -26,14 +32,22 @@ frontend/.vite/
 .env.*
 !.env.example
 
-# Test reports
-source_code/test_framework/reports/
+# Test reports / artifacts
+reports/
+allure-results/
+test-results/
+playwright-report/
+*.log
 *.tar.gz
 *.tar
 
-# IDE
+# Local backup repository (not synced to GitHub)
+source_code/bak_test_framework/
+
+# IDE / OS
 .idea/
 .vscode/
 *.swp
 *.swo
 .DS_Store
+Thumbs.db
