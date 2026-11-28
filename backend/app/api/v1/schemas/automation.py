@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 from typing import Optional, Any
 from datetime import datetime
 
@@ -183,13 +183,34 @@ class AutoFixRequest(BaseModel):
 
 # ── Worker ────────────────────────────────────────────────
 class WorkerRegister(BaseModel):
-    worker_id: str
+    model_config = ConfigDict(populate_by_name=True)
+
+    # Legacy worker images send "container_name" instead of "worker_id"
+    worker_id: str = Field(validation_alias=AliasChoices("worker_id", "container_name"))
     hostname: Optional[str] = None
     ip_address: Optional[str] = None
     os_type: Optional[str] = None
     supported_frameworks: Optional[list[str]] = None
     network_zone: Optional[str] = None
     meta: Optional[dict] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _fold_legacy_fields(cls, data):
+        """Legacy worker images also send spawned_by / script_type /
+        testbed_id / testbed_type / appliance_id — fold them into meta
+        so the information is preserved rather than rejected/dropped."""
+        if isinstance(data, dict):
+            extra = {
+                k: data[k]
+                for k in ("spawned_by", "script_type", "testbed_id",
+                          "testbed_type", "appliance_id")
+                if k in data and data[k] is not None
+            }
+            if extra:
+                meta = {**extra, **(data.get("meta") or {})}
+                data = {**data, "meta": meta}
+        return data
 
 
 class WorkerRead(BaseModel):

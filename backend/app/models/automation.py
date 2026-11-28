@@ -259,3 +259,71 @@ class KnowledgeEntry(Base):
     sort_order = Column(Integer, default=0)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class GeneratedSuite(Base):
+    """AI-generated test suite, stored as draft before user syncs to Worker.
+
+    Lifecycle: draft → validated → synced → running → passed|failed
+    Execution only ever happens on the Worker; this table holds the source
+    of truth for the generated files (isolated per user).
+    """
+    __tablename__ = "generated_suites"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    conversation_id = Column(Integer, ForeignKey("conversations.id"), nullable=True)
+    name = Column(String(200), nullable=False)
+    description = Column(Text, nullable=True)
+    test_type = Column(String(20), nullable=False, default="api")  # api|cli|ui|functional
+    files = Column(JSON, nullable=False)          # [{name, language, content}]
+    manifest = Column(JSON, nullable=True)
+    status = Column(String(20), default="draft")  # draft|validated|synced|running|passed|failed
+    validation_result = Column(JSON, nullable=True)
+    framework_commit = Column(String(64), nullable=True)   # framework version used at generation
+    worker_path = Column(String(500), nullable=True)       # Worker-side path after sync
+    current_version = Column(Integer, default=1)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    versions = relationship("GeneratedSuiteVersion", back_populates="suite",
+                            cascade="all, delete-orphan", order_by="GeneratedSuiteVersion.version")
+
+
+class GeneratedSuiteVersion(Base):
+    """Immutable snapshot of a suite for rollback / diff.
+
+    Every edit creates a new version row; the suite's current_version
+    pointer is advanced. Rollback = copy an old version's files back.
+    """
+    __tablename__ = "generated_suite_versions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    suite_id = Column(Integer, ForeignKey("generated_suites.id"), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    files = Column(JSON, nullable=False)
+    manifest = Column(JSON, nullable=True)
+    change_note = Column(String(500), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    suite = relationship("GeneratedSuite", back_populates="versions")
+
+
+class FrameworkSync(Base):
+    """Record of each test_framework sync (local fingerprint or GitLab pull).
+
+    Used to decide whether the RAG index needs a rebuild: if the latest
+    success row's commit differs from a fresh checkout(), rebuild.
+    """
+    __tablename__ = "framework_syncs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    source = Column(String(20), default="local")   # local|gitlab
+    branch = Column(String(100), default="main")
+    commit_hash = Column(String(64), nullable=False)
+    file_count = Column(Integer, default=0)
+    rag_indexed = Column(Boolean, default=False)
+    status = Column(String(20), default="success")  # success|failed|indexing
+    message = Column(Text, nullable=True)
+    synced_at = Column(DateTime(timezone=True), server_default=func.now())

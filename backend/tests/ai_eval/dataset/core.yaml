@@ -1,0 +1,81 @@
+# L4 评测集 core v1 —— 4 类型 × 3 复杂度，每格 1 条
+# api 样本的 expected_module/expected_endpoint_prefix 用于 EV-01 端点真实率（只对 api 打分）
+# expected_type 用于 EV-04 分类准确率
+samples:
+  - id: api-simple-interfaces
+    type: api
+    complexity: simple
+    requirement: "为 X3 接口配置 LAN zone 写接口测试：PUT 修改 X3 的 zone  assignment，然后 GET 校验。"
+    expected_type: api
+    expected_module: interfaces
+    expected_endpoint_prefix: /sonicos/interfaces
+
+  - id: api-medium-address-objects
+    type: api
+    complexity: medium
+    requirement: "创建地址对象测试：POST 新建一个 host 类型 address object，GET 按名校验字段，最后 DELETE 清理。"
+    expected_type: api
+    expected_module: address_objects
+    expected_endpoint_prefix: /sonicos/address_objects
+
+  - id: api-hard-dhcp
+    type: api
+    complexity: hard
+    requirement: "DHCP 作用域配置测试：创建 DHCP scope（含网段与租期），修改租期参数，GET 校验生效，含异常状态码断言。"
+    expected_type: api
+    expected_module: dhcp
+    expected_endpoint_prefix: /sonicos/dhcp
+
+  - id: cli-simple-version
+    type: cli
+    complexity: simple
+    requirement: "CLI 测试：执行 show version，校验输出包含固件版本号与设备型号。"
+    expected_type: cli
+
+  - id: cli-medium-interface-stats
+    type: cli
+    complexity: medium
+    requirement: "CLI 测试：show interface X3 查看接口状态与统计计数，校验 up/down 状态字段。"
+    expected_type: cli
+
+  - id: cli-hard-multi-cmd
+    type: cli
+    complexity: hard
+    requirement: "CLI 组合配置测试：configure 模式创建 address object 并 commit，show 校验，再 no 删除并确认。"
+    expected_type: cli
+
+  - id: ui-simple-interfaces-page
+    type: ui
+    complexity: simple
+    requirement: "UI 测试：登录后进入 Network > Interfaces 页面，校验 X3 行显示且 zone 列正确。"
+    expected_type: ui
+
+  - id: ui-medium-edit-interface
+    type: ui
+    complexity: medium
+    requirement: "UI 测试：在接口编辑页修改 X3 的 zone 下拉框并保存，页面提示成功且重新加载后值保持。"
+    expected_type: ui
+
+  - id: ui-hard-wizard
+    type: ui
+    complexity: hard
+    requirement: "UI 测试：通过 Public Server Wizard 完成一次快速配置向导，逐步填写并最终提交，校验结果页。"
+    expected_type: ui
+
+  - id: functional-simple-lan-wan
+    type: functional
+    complexity: simple
+    requirement: "功能测试：LAN 主机访问 WAN 侧 HTTP 服务，校验默认策略下流量放通。"
+    expected_type: functional
+
+  - id: functional-medium-zone-policy
+    type: functional
+    complexity: medium
+    requirement: "功能测试：新建 DMZ 到 LAN 的拒绝策略，验证对应流量被阻断、其余方向不受影响。"
+    expected_type: functional
+
+  - id: functional-hard-addr-combo
+    type: functional
+    complexity: hard
+    requirement: "功能测试：组合地址对象与访问策略，指定源地址流量被精确匹配放通，其余源地址被默认规则处理。"
+    expected_type: functional

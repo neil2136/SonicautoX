@@ -1,4 +1,4 @@
-"""Run with: python scripts/create_superuser.py <username> <password>"""
+"""Run with: python scripts/create_superuser.py"""
 import asyncio
 import sys
 import os
@@ -13,12 +13,8 @@ from app.models.user import User
 
 
 async def main():
-    if len(sys.argv) != 3:
-        print("Usage: python scripts/create_superuser.py <username> <password>")
-        sys.exit(1)
-
-    username = sys.argv[1]
-    password = sys.argv[2]
+    username = sys.argv[1] if len(sys.argv) > 1 else "admin"
+    password = sys.argv[2] if len(sys.argv) > 2 else "admin123"
 
     engine = create_async_engine(settings.DATABASE_URL)
     Session = async_sessionmaker(engine, class_=AsyncSession)

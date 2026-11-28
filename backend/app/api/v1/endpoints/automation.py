@@ -36,6 +36,10 @@ from app.api.v1.schemas.automation import (
 )
 from app.core import ai_client
 
+import logging
+
+logger = logging.getLogger("automation.sse")
+
 router = APIRouter()
 
 # ─────────────────────────── CONVERSATIONS ────────────────────────────────────
@@ -195,7 +199,7 @@ Test type: API
 
 FRAMEWORK ROOT: /home/test/sonicauto/test_framework/
 AUTH: SonicOSAPI uses POST /sonicos/auth {{"override":false,"snwl":true}} + Bearer token.
-ENV FILE: .env contains FIREWALL_HOST=<TARGET_FIREWALL_IP> (X1 WAN)
+ENV FILE: .env contains FIREWALL_HOST=10.8.105.173 (X1 WAN)
 
 {_endpoint_section}
 {_kb_section if _kb_section else '''
@@ -285,7 +289,7 @@ Test type: {generate_mode.upper()}
 FRAMEWORK ROOT: /home/test/sonicauto/test_framework/
 AUTH: SonicOSAPI uses POST /sonicos/auth {{"override":false,"snwl":true}} + Bearer token.
 FIXTURES (from root conftest.py): sonicos_api, auth_token, config, sonicos_cli
-ENV FILE: .env contains FIREWALL_HOST=<TARGET_FIREWALL_IP> (X1 WAN)
+ENV FILE: .env contains FIREWALL_HOST=10.8.105.173 (X1 WAN)
 FILE PATH: tests/{generate_mode}/test_<feature>.py
 
 COMMIT RULE (CRITICAL): After ANY PUT/POST/DELETE that modifies firewall config, you MUST call
@@ -572,9 +576,9 @@ def _extract_all_files(content: str) -> tuple[str | None, str]:
 import os as _os
 import shlex as _shlex
 
-_WORKER_HOST = _os.environ.get("WORKER_HOST", "")
-_WORKER_SSH_USER = _os.environ.get("WORKER_SSH_USER", "")
-_WORKER_SSH_PASS = _os.environ.get("WORKER_SSH_PASS", "")
+_WORKER_HOST = _os.environ.get("WORKER_HOST", "10.8.106.158")
+_WORKER_SSH_USER = _os.environ.get("WORKER_SSH_USER", "root")
+_WORKER_SSH_PASS = _os.environ.get("WORKER_SSH_PASS", "password")
 _AUTOMATION_BASE = _os.environ.get("AUTOMATION_BASE_PATH", "/home/test/sonicauto/automation")
 _WORKER_CONTAINER = _os.environ.get("WORKER_CONTAINER", "linux-pytest-worker")
 
@@ -1027,7 +1031,7 @@ def fw():
     """SonicOS 7 session — POST /auth with override=True enters config mode."""
     host = os.environ.get("TESTBED_FIREWALL_IP", "192.168.168.168")
     user = os.environ.get("TESTBED_FIREWALL_USER", "admin")
-    pwd = os.environ.get("TESTBED_FIREWALL_PASSWORD", "CHANGE_ME")
+    pwd = os.environ.get("TESTBED_FIREWALL_PASSWORD", "password2")
     session = get_client(host, user, pwd)
     yield session
     try:
@@ -2743,7 +2747,24 @@ async def list_workers(
     current_user: User = Depends(get_current_user),
 ):
     result = await db.execute(select(Worker).order_by(Worker.last_heartbeat.desc().nullslast()))
-    return result.scalars().all()
+    workers = result.scalars().all()
+    # Lazy staleness downgrade: heartbeat silent >60s (4× the 15s interval)
+    # → mark offline on read. No background reaper needed; a fresh heartbeat
+    # flips status back via the heartbeat endpoint.
+    now = datetime.now(timezone.utc)
+    changed = False
+    for w in workers:
+        if w.status in ("offline", "draining") or not w.last_heartbeat:
+            continue
+        hb = w.last_heartbeat
+        if hb.tzinfo is None:
+            hb = hb.replace(tzinfo=timezone.utc)
+        if (now - hb).total_seconds() > 60:
+            w.status = "offline"
+            changed = True
+    if changed:
+        await db.commit()
+    return workers
 
 
 @router.post("/automation/workers/register", response_model=WorkerRead)
@@ -3975,3 +3996,308 @@ async def reset_knowledge(
         .order_by(KnowledgeEntry.sort_order)
     )
     return result.scalars().all()
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# Framework sync + RAG index management
+# ═══════════════════════════════════════════════════════════════════════
+
+@router.get("/automation/framework/status")
+async def framework_status(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return the current framework snapshot + last sync record."""
+    from app.services.framework_sync_service import get_latest_sync
+    from app.core.framework_source import get_default_source
+    snap = get_default_source().checkout()
+    last = await get_latest_sync(db)
+    return {
+        "snapshot": {"path": snap.path, "commit": snap.commit,
+                      "version": snap.version, "file_count": snap.file_count},
+        "last_sync": ({
+            "commit_hash": last.commit_hash,
+            "status": last.status,
+            "rag_indexed": last.rag_indexed,
+            "synced_at": last.synced_at.isoformat() if last else None,
+            "message": last.message,
+        } if last else None),
+    }
+
+
+@router.post("/automation/framework/rebuild")
+async def framework_rebuild(
+    force: bool = Query(False),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Checkout framework + rebuild RAG index. force=True ignores drift check."""
+    from app.services.framework_sync_service import sync_and_index
+    return await sync_and_index(db, force=force)
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# Generated suite management (draft → validate → sync → run)
+# ═══════════════════════════════════════════════════════════════════════
+
+@router.get("/automation/suites")
+async def list_suites(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List suites owned by the current user."""
+    from app.services.suite_service import list_user_suites
+    return await list_user_suites(db, current_user.id)
+
+
+@router.get("/automation/suites/{suite_id}")
+async def get_suite_endpoint(
+    suite_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    from app.services.suite_service import get_suite as _get
+    s = await _get(db, suite_id, current_user.id)
+    if not s:
+        raise HTTPException(404, "Suite not found")
+    return s
+
+
+@router.get("/automation/suites/{suite_id}/versions")
+async def list_suite_versions(
+    suite_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Version history for the suite (metadata only, no file bodies)."""
+    from app.services.suite_service import get_suite as _get
+    from app.models.automation import GeneratedSuiteVersion
+    s = await _get(db, suite_id, current_user.id)
+    if not s:
+        raise HTTPException(404, "Suite not found")
+    rows = (await db.execute(
+        select(GeneratedSuiteVersion)
+        .where(GeneratedSuiteVersion.suite_id == suite_id)
+        .order_by(GeneratedSuiteVersion.version.desc())
+    )).scalars().all()
+    return [{
+        "id": v.id,
+        "version": v.version,
+        "change_note": v.change_note,
+        "file_count": len(v.files or []),
+        "created_at": v.created_at.isoformat() if v.created_at else None,
+    } for v in rows]
+
+
+@router.post("/automation/suites/{suite_id}/validate")
+async def validate_suite_endpoint(
+    suite_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Static-only validation (YAML schema + Python AST). No firewall calls."""
+    from app.services.suite_service import get_suite as _get, validate_suite as _validate
+    s = await _get(db, suite_id, current_user.id)
+    if not s:
+        raise HTTPException(404, "Suite not found")
+    result = _validate(s)
+    s.validation_result = result
+    s.status = "validated" if result["valid"] else "draft"
+    await db.commit()
+    return result
+
+
+@router.patch("/automation/suites/{suite_id}")
+async def edit_suite(
+    suite_id: int,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Edit suite files (creates a new version)."""
+    from app.services.suite_service import get_suite as _get, update_suite_files
+    s = await _get(db, suite_id, current_user.id)
+    if not s:
+        raise HTTPException(404, "Suite not found")
+    files = body.get("files")
+    if files is None:
+        raise HTTPException(400, "files field is required")
+    return await update_suite_files(
+        db, s, files=files, manifest=body.get("manifest"),
+        change_note=body.get("change_note", "manual edit"), user_id=current_user.id,
+    )
+
+
+@router.post("/automation/suites/{suite_id}/rollback")
+async def rollback_suite(
+    suite_id: int,
+    version: int = Query(..., ge=1),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Rollback suite files to a previous version."""
+    from app.services.suite_service import get_suite as _get, rollback_suite as _rb
+    s = await _get(db, suite_id, current_user.id)
+    if not s:
+        raise HTTPException(404, "Suite not found")
+    return await _rb(db, s, version=version, user_id=current_user.id)
+
+
+@router.post("/automation/suites/{suite_id}/sync")
+async def sync_suite(
+    suite_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Push suite files to Worker (user-isolated dir). Local never runs tests."""
+    from app.services.suite_service import get_suite as _get, sync_to_worker
+    s = await _get(db, suite_id, current_user.id)
+    if not s:
+        raise HTTPException(404, "Suite not found")
+    try:
+        result = await sync_to_worker(s, current_user.id)
+        await db.commit()
+        return result
+    except Exception as e:
+        raise HTTPException(502, f"Worker sync failed: {e}")
+
+
+@router.post("/automation/suites/{suite_id}/run")
+async def run_suite(
+    suite_id: int,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Run the suite's pytest on the Worker and return raw output."""
+    from app.services.suite_service import get_suite as _get, run_on_worker
+    s = await _get(db, suite_id, current_user.id)
+    if not s:
+        raise HTTPException(404, "Suite not found")
+    if s.status not in ("synced", "running", "passed", "failed"):
+        raise HTTPException(400, "Suite must be synced before running")
+    s.status = "running"
+    await db.commit()
+    try:
+        result = await run_on_worker(s)
+        s.status = "passed" if result["exit_code"] == 0 else "failed"
+        await db.commit()
+        return result
+    except Exception as e:
+        s.status = "failed"
+        await db.commit()
+        raise HTTPException(502, f"Worker run failed: {e}")
+
+
+# ═══════════════════════════════════════════════════════════════════════
+# Phase 2 - Agent-based suite generation (LangChain + RAG + MCP tools)
+# Structured output -> GeneratedSuite draft. Local never executes tests.
+# ═══════════════════════════════════════════════════════════════════════
+
+@router.post("/automation/conversations/{conv_id}/messages/v2")
+async def send_message_v2(
+    conv_id: int,
+    body: MessageCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Agent generation over SSE with keepalive. Events are JSON lines.
+
+    Events: phase | classified | tool_call | validation | clarify |
+            warning | error | done (files + manifest + suite_id).
+    """
+    conv = await db.get(Conversation, conv_id)
+    if not conv:
+        raise HTTPException(404, "Conversation not found")
+
+    user_msg = Message(conversation_id=conv_id, role="user", content=body.content)
+    db.add(user_msg)
+    await db.commit()
+
+    hist = (await db.execute(
+        select(Message).where(Message.conversation_id == conv_id).order_by(Message.created_at)
+    )).scalars().all()
+    history = [{"role": m.role, "content": m.content or ""} for m in hist]
+
+    hint = None
+    if body.context_hint and body.context_hint.startswith("GENERATE:"):
+        hint = body.context_hint.split(":", 1)[1].strip().lower()
+
+    async def _stream():
+        import json as _json
+        import asyncio as _aio
+        from app.core.suite_agent import run_generation_events
+        from app.services.suite_service import create_suite
+
+        queue: _aio.Queue = _aio.Queue()
+        SENTINEL = {"__end__": True}
+
+        def _sse(ev: dict) -> str:
+            return f"data: {_json.dumps(ev, ensure_ascii=False)}\n\n"
+
+        async def _produce():
+            try:
+                async for ev in run_generation_events(db, body.content or "", history, hint):
+                    kind = ev.get("event")
+                    if kind == "clarify":
+                        ai_msg = Message(conversation_id=conv_id, role="assistant",
+                                         content=ev.get("question", ""), model_used="agent-v2")
+                        db.add(ai_msg)
+                        await db.commit()
+                        await queue.put(ev)
+                    elif kind == "done":
+                        suite = await create_suite(
+                            db,
+                            user_id=current_user.id,
+                            name=(ev.get("summary") or f"{ev.get('module','suite')} 测试套件")[:120],
+                            files=ev["files"],
+                            manifest=ev.get("manifest"),
+                            test_type=ev.get("test_type", "api"),
+                            conversation_id=conv_id,
+                            framework_commit=ev.get("framework_commit"),
+                            description=ev.get("summary"),
+                        )
+                        ai_msg = Message(
+                            conversation_id=conv_id, role="assistant",
+                            content=ev.get("summary", ""),
+                            code=_json.dumps(ev["files"], ensure_ascii=False),
+                            code_language=ev.get("test_type", "api"),
+                            model_used="agent-v2",
+                            meta={"suite_id": suite.id, "valid": ev.get("valid"),
+                                  "framework_commit": ev.get("framework_commit")},
+                        )
+                        db.add(ai_msg)
+                        await db.commit()
+                        await queue.put({**ev, "suite_id": suite.id, "status": suite.status})
+                    else:
+                        await queue.put(ev)
+            except Exception as e:
+                logger.exception("suite generation stream failed (conv=%s, user=%s)",
+                                 conv_id, current_user.id)
+                await queue.put({"event": "error", "stage": "stream", "message": str(e)[:500]})
+            finally:
+                await queue.put(SENTINEL)
+
+        async def _heartbeat():
+            # SSE comment every 15s keeps proxies (nginx 600s idle) from cutting
+            # the connection during long research/generate calls.
+            while True:
+                await _aio.sleep(15)
+                await queue.put({"__ping__": True})
+
+        producer = _aio.create_task(_produce())
+        beat = _aio.create_task(_heartbeat())
+        try:
+            while True:
+                item = await queue.get()
+                if item.get("__end__"):
+                    break
+                if item.get("__ping__"):
+                    yield ": ping\n\n"
+                else:
+                    yield _sse(item)
+        finally:
+            beat.cancel()
+            producer.cancel()
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(_stream(), media_type="text/event-stream")

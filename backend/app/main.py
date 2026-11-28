@@ -36,14 +36,18 @@ async def lifespan(app: FastAPI):
     await _load_ai_settings_to_env()
     from app.core.result_consumer import start_result_consumer
     task = asyncio.create_task(start_result_consumer())
+    from app.services.framework_sync_service import periodic_sync_loop
+    sync_task = asyncio.create_task(periodic_sync_loop())
     try:
         yield
     finally:
         task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        sync_task.cancel()
+        for t in (task, sync_task):
+            try:
+                await t
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(

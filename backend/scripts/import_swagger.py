@@ -2,7 +2,7 @@
 Import all SonicOS API endpoints from the built-in Swagger/OpenAPI spec into the DB.
 
 Usage (inside backend container):
-  python3 /app/scripts/import_swagger.py --ip <FIREWALL_IP> --username <USERNAME> --password <PASSWORD>
+  python3 /app/scripts/import_swagger.py --ip 10.8.105.173 --username admin --password password2
 
 The script:
 1. Authenticates to the SonicOS REST API to get a bearer token
@@ -27,7 +27,10 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-DATABASE_URL = os.environ.get("DATABASE_URL", "")
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL",
+    "postgresql+asyncpg://sonicautox:sonicautox@db:5432/sonicautox",
+)
 
 PLATFORM = "Gen7"
 API_SONICOS_PREFIX = "/api/sonicos"

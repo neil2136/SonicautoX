@@ -15,11 +15,11 @@ class Settings(BaseSettings):
     API_V1_STR: str = "/api/v1"
 
     # Database
-    DATABASE_URL: str = ""
-    DATABASE_SYNC_URL: str = ""
+    DATABASE_URL: str = "postgresql+asyncpg://sonicautox:sonicautox@db:5432/sonicautox"
+    DATABASE_SYNC_URL: str = "postgresql://sonicautox:sonicautox@db:5432/sonicautox"
 
     # CORS — comma-separated list of allowed origins
-    CORS_ORIGINS: str = "http://localhost:5173"
+    CORS_ORIGINS: str = "http://10.8.105.152,http://localhost:5173"
 
     # JWT
     SECRET_KEY: str = ""
@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
 
     # RabbitMQ
-    RABBITMQ_URL: str = ""
+    RABBITMQ_URL: str = "amqp://guest:guest@rabbitmq:5672/"
 
     # Redis
     REDIS_URL: str = "redis://redis:6379/0"

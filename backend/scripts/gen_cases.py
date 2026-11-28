@@ -12,7 +12,7 @@ import sys
 import time
 from typing import Optional, Callable
 
-_HARDCODED_GLM_KEY = ""  # Set via GLM_API_KEY env var
+_HARDCODED_GLM_KEY = "08c726870ae246ce89dd842d1d3e2183.ic3O7pFwjJMQlPsc"
 
 # When endpoint count exceeds this, switch to grouped generation
 GROUP_THRESHOLD = 12

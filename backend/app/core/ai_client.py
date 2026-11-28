@@ -18,11 +18,21 @@ _DEEPSEEK_BASE = "https://api.deepseek.com"
 
 
 def _get_config() -> dict:
-    """Read AI config from env at call time — never cached at module load."""
+    """Read AI config from env at call time — never cached at module load.
+
+    SECURITY: GLM_API_KEY is required from env. No hardcoded fallback.
+    Raises ValueError at call time if missing so the failure is explicit.
+    """
+    api_key = os.getenv("GLM_API_KEY", "").strip()
+    if not api_key:
+        raise ValueError(
+            "GLM_API_KEY environment variable is not set. "
+            "Configure it via host .env / docker-compose (never hardcode in source)."
+        )
     return {
         "provider": os.getenv("AI_PROVIDER", "zhipuai"),
-        "api_key": os.getenv("GLM_API_KEY", ""),
-        "model": os.getenv("GLM_MODEL", "glm-4-flash"),
+        "api_key": api_key,
+        "model": os.getenv("GLM_MODEL", "glm-5.3-flash"),
         "base_url": os.getenv("AI_BASE_URL", ""),
     }
 
