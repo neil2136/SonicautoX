@@ -31,7 +31,7 @@ class LoginPage(BasePage):
         self.page.wait_for_timeout(5000)
         logger.info('Login page loaded')
 
-    def login(self, username='admin', password='CHANGE_ME'):
+    def login(self, username='admin', password='password2'):
         # logger.info('Click accept button')
         # self.click('text=I Accept')
         logger.info(f'Login FW with user name: {username}')

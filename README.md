@@ -23,10 +23,6 @@
 - [11. 常见问题](#11-常见问题)
 
 ---
-<img width="1428" height="931" alt="image" src="https://github.com/user-attachments/assets/24865471-f78f-418d-8c53-b61ed45a8eb1" />
-<img width="1430" height="980" alt="Image" src="https://github.com/user-attachments/assets/672c58a0-5084-4f61-a932-fed055a3ed88" />
-<img width="1430" height="980" alt="Image" src="https://github.com/user-attachments/assets/738ef999-b886-4795-901c-efccaf5eda8a" />
-<img width="1430" height="980" alt="Image" src="https://github.com/user-attachments/assets/b5f1711e-f8dd-47ea-bdf4-1042a6d948e0" />
 
 ## 1. 项目概述
 
@@ -50,7 +46,7 @@ SonicAutoX 是一个网络自动化平台，主要用于管理 SonicWall 防火�
 | 数据库 | PostgreSQL 15 (asyncpg + SQLAlchemy 2.0 + Alembic) |
 | 消息队列 | RabbitMQ 3.13 (aio-pika) |
 | 反向代理 | Nginx |
-| AI 引擎 | 智谱 GLM-4-Flash / DeepSeek (可切换) |
+| AI 引擎 | 智谱 GLM-5.3-Flash（思考模型，强制 thinking）/ DeepSeek (可切换) |
 | 远程执行 | asyncssh → Docker Container |
 | 测试框架 | Pytest 9.x + Allure 报告 + YAML 数据驱动 |
 | 认证 | JWT (python-jose HS256) + bcrypt |
@@ -216,7 +212,7 @@ GET  /api/v1/fw-api/testbeds       # 获取测试台列表
 
 #### 4.1.3 Step 2: Generate（AI 生成用例）
 
-**作用**：基于已捕获的端点数据，调用 AI（GLM-4-Flash / DeepSeek）生成 YAML 格式的测试用例。
+**作用**：基于已捕获的端点数据，调用 AI（GLM-5.3-Flash 思考模型 / DeepSeek）生成 YAML 格式的测试用例。
 
 **实现**：
 - 后端 `fw_api.py` 加载指定模块的所有已捕获端点，传入 `gen_cases.py` 脚本
@@ -277,55 +273,91 @@ DELETE /api/v1/fw-api/endpoints/{id}         # 删除
 
 ### 4.2 Automation Chat 生成 API Case
 
-这是平台的**第二核心功能**：通过 AI 对话（Automation Chat）用自然语言描述测试需求，AI 自动生成完整的测试套件，并可一键保存到 Worker 并执行。
+通过 AI 对话用自然语言描述测试需求，AI Agent 自动生成完整测试套件。这是平台的核心 AI 能力入口，前端集成在 AutomationPage 的「套件管理」标签页。
 
-#### 4.2.1 对话模式
-
-AutomationPage 前端提供了两种交互方式：
-
-| 模式 | 触发条件 | 行为 |
-|------|---------|------|
-| **引导模式** | 不带 `[测试类型: XXX]` 前缀 | AI 扮演助手角色，引导用户补全测试需求信息，不生成代码 |
-| **生成模式** | 带 `[测试类型: API]` 或消息中包含 `/sonicos/` 路径 | AI 直接生成完整测试套件 |
-
-#### 4.2.2 支持的测试类型
-
-- **API** — 生成 YAML 数据驱动用例 + Python wrapper（框架模式）
-- **CLI** — 生成 netmiko SSH CLI 测试
-- **Functional** — 生成集成测试（跨设备连通性验证）
-- **UI** — 生成 Playwright 浏览器自动化测试
-
-#### 4.2.3 API 模式的生成流程
+#### 4.2.1 SSE v2 Agent 流式端点
 
 ```
-用户输入: "[测试类型: API] 配置 X3 接口为 LAN zone，IP 10.0.3.1/24"
-         │
-         ▼
-┌────────────────────────────────────────────────┐
-│ 后端 send_message()                             │
-│                                                │
-│ 1. 解析消息，检测到 [测试类型: API]               │
-│ 2. 从 firewall_endpoints 表自动查找匹配的端点     │
-│    (method, endpoint, request_body, status_code) │
-│ 3. 从 knowledge_entries 加载 SonicOS API 规则    │
-│ 4. 构建 system_prompt（含端点数据 + 规则 + 示例） │
-│ 5. 调用 GLM-4-Flash 生成响应                     │
-└────────────────────────────────────────────────┘
-         │
-         ▼
-AI 生成输出（三部分）:
-  1. 中文摘要（第一行）
-  2. YAML cases: 至少 3 条（GET 正向/POST 正向/负向）
-  3. Python wrapper: 固定模板，引用 YAML
-  4. manifest.json: 元数据
+POST /api/v1/automation/conversations/{id}/messages/v2
 ```
 
-**前端操作**（生成后）：
-- **Save** — 将生成的文件通过 SSH 写入远程 test_framework 目录
-- **Run on SSH** — 在 Worker 容器中执行 pytest，返回结果
-- **Run via MQ** — 通过 RabbitMQ 派发任务到 Worker 队列
+SSE 流推送 JSON 事件，每 15s 发心跳注释（`: ping`）防止 nginx 600s idle 切断连接。事件类型：
 
-#### 4.2.4 关键 API 端点
+| event | 阶段 | 内容 |
+|-------|------|------|
+| `phase` | 全阶段 | 当前进入哪个阶段（classify/research/generate/validate）|
+| `classified` | CLASSIFY | 解析出的 test_type / module / ready_to_generate |
+| `tool_call` | RESEARCH | LangGraph 工具调用进度 |
+| `clarify` | CLASSIFY | 信息不足时返回唯一一个澄清问题，不生成 |
+| `validation` | VALIDATE | 静态校验结果（valid / errors），含 repaired=true 标记自修复 |
+| `warning` | REPAIR | 自修复失败，保留首次生成结果，标记校验未通过 |
+| `error` | 任意 | 失败，message 含 `type(e).__name__`，前端 throw 进 catch |
+| `done` | DONE | files + manifest + suite_id + status（draft）|
+
+#### 4.2.2 五阶段生成流水线
+
+```
+用户输入 "[测试类型: API] 配置 X3 接口为 LAN zone，IP 10.0.3.1/24"
+    │
+    ▼
+1. CLASSIFY   结构化输出判断 test_type / module / ready_to_generate
+              信息不足 → yield clarify 事件，结束（不生成）
+2. RESEARCH   LangGraph tool-calling agent 收集真实上下文：
+                • search_endpoints（firewall_endpoints 表真实 method/path/body）
+                • search_framework_knowledge（RAG 检索 test_framework 源码/fixture/样例）
+                • load_generation_rules（knowledge_entries 用户规则）
+                • get_framework_status（目标框架 commit）
+              调用纪律由 prompt 约束，最多 6 步，每 chunk 60s 超时
+3. GENERATE   with_structured_output(method="function_calling") 生成
+              AgentSuiteOutput（typed files，无 regex 解析）
+              function_calling 返回 None（思考模型偶发只输出 reasoning）时
+              自动 fallback 到 plain-completion + 代码块正则 + schema.model_validate
+4. VALIDATE   纯静态校验（YAML schema + Python AST + manifest）
+              失败 → 触发一次有界自修复（用独立 repaired 变量，失败保留首次结果）
+5. DONE       endpoint 持久化为 GeneratedSuite 草稿（status=draft）
+```
+
+每阶段独立 LLM 实例，独立 `reasoning_effort`。GLM-5.3-Flash 强制开启 thinking
+无法关闭，但 `reasoning_effort` 可选 low/high/max（默认 max 烧隐藏 reasoning token）。
+四阶段均设 low：实测 generate 162s@max → 21s@low，全链路 53s。单阶段质量回退时
+只 bump 对应常量到 high，不要全局回退。
+
+支持四种 test_type：**API**（YAML 数据驱动 + Python wrapper，框架模式，最完整）、
+**CLI**（netmiko SSH CLI）、**Functional**（跨设备连通性集成测试）、
+**UI**（Playwright 浏览器自动化）。CLASSIFY 阶段从消息中识别 `/sonicos/` 路径或
+`[测试类型: XXX]` 前缀决定 test_type。
+
+#### 4.2.3 生成的文件结构（API 模式）
+
+一个 suite 三件套：
+
+| 文件 | 内容 | 同步到 Worker？ |
+|------|------|-----------------|
+| `tests/api/data/<module>/<feature>_cases.yaml` | 顶层 case_id → case 平铺映射 | ✓（带 `__u{uid}s{sid}` 命名空间）|
+| `tests/api/<module>/test_<feature>_ai.py` | pytest wrapper，调 `load_cases()` | ✓（wrapper 内 load_cases 调用重写到 namespaced yaml）|
+| `manifest.json` | module / framework / test_file 元数据 | ✗（DB 权威，不同步）|
+
+YAML 顶层必须是 `case_id -> case` 平铺映射，禁止包 `module/feature/cases` 外层键。
+GENERATE_PROMPT 含「必须严格照抄」的具体骨架，保证低 effort 下结构正确。
+
+#### 4.2.4 套件生命周期（draft → validate → sync → run）
+
+| 阶段 | 端点 | 说明 |
+|------|------|------|
+| 列表 | `GET /automation/suites` | 当前用户的所有套件 |
+| 详情 | `GET /automation/suites/{id}` | 含 files / manifest / status / worker_path |
+| 校验 | `POST /automation/suites/{id}/validate` | 静态校验，不调用防火墙 |
+| 编辑 | `PATCH /automation/suites/{id}` | 轻量版本表，自动 +1 版本 |
+| 版本历史 | `GET /automation/suites/{id}/versions` | 全部历史快照 |
+| 回滚 | `POST /automation/suites/{id}/rollback` | 回到指定版本 |
+| 同步 | `POST /automation/suites/{id}/sync` | SSH/SFTP 部署到 Worker test_framework |
+| 执行 | `POST /automation/suites/{id}/run` | 在 Worker 容器内跑 pytest，结果回写 DB |
+
+**多用户隔离**：每个部署文件名加 `__u{user_id}s{suite_id}` 后缀，wrapper 内的
+`load_cases("<feature>", "<yaml>")` 调用同步重写到 namespaced yaml basename，
+避免并行用户互相污染。重新同步同一套件覆盖自身文件（幂等）。
+
+#### 4.2.5 对话端点
 
 ```
 # 对话管理
@@ -334,21 +366,14 @@ POST   /api/v1/automation/conversations
 GET    /api/v1/automation/conversations/{id}
 DELETE /api/v1/automation/conversations/{id}
 
-# 消息（SSE 流式生成）
-GET    /api/v1/automation/conversations/{id}/messages
-POST   /api/v1/automation/conversations/{id}/messages?stream=true
-
-# 保存到 Worker
-POST   /api/v1/automation/messages/{id}/save-suite
-
-# 执行测试
-POST   /api/v1/automation/messages/{id}/run-ssh
-POST   /api/v1/automation/messages/{id}/run-on-testbed
-
-# 执行记录
-GET    /api/v1/automation/conversations/{id}/executions
-GET    /api/v1/automation/executions/{id}
+# 消息
+GET    /api/v1/automation/conversations/{id}/messages     # 历史
+POST   /api/v1/automation/conversations/{id}/messages     # 旧 v1（stream=true）
+POST   /api/v1/automation/conversations/{id}/messages/v2  # ★ Agent SSE v2
 ```
+
+前端 ChatPanel 默认走 v2。SSE `error` 事件在前端 throw，catch 从服务器重载消息
+（避免 DB 已持久化用户消息但前端过滤 optimistic UI 留下空白对话框）。
 
 ---
 
@@ -805,7 +830,7 @@ pip install mcp==1.28.1 fastmcp==3.4.2 httpx==0.27.2 zhipuai jinja2 python-doten
 | `CORS_ORIGINS` | `http://localhost:5173` | 跨域白名单 |
 | `ANTHROPIC_API_KEY` | - | (已弃用，现用 GLM) |
 | `GLM_API_KEY` | - | 智谱 AI API Key |
-| `GLM_MODEL` | `glm-4-flash` | AI 模型 |
+| `GLM_MODEL` | `glm-5.3-flash` | AI 模型 |
 | `AI_PROVIDER` | `zhipuai` | `zhipuai` 或 `deepseek` |
 | `AI_BASE_URL` | - | 自定义 AI API URL |
 | `WORKER_HOST` | `10.8.106.158` | Worker 主机 IP |
@@ -874,4 +899,4 @@ PUT /api/v1/settings/ai-api
 
 ---
 
-> **开发过程**：初始架构搭建 → 355 个 API 端点实现 → Firewall API 流水线 → Automation Chat 对话生成 → Worker 远程执行 → AI 自动调试。详细过程参见项目中各 `CONVERSATION_EXPORT.md` 和 `CLAUDE.md` 文件。
+> **开发过程**：初始架构搭建 → 2355 个 API 端点入库 → Firewall API 流水线 → Automation Chat 对话生成 → Worker 远程执行 → AI 自动调试。详细过程参见项目中各 `CONVERSATION_EXPORT.md` 和 `CLAUDE.md` 文件。

@@ -3,13 +3,13 @@ services:
     image: postgres:15-alpine
     restart: always
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-sonicautox}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-please-change-me}
-      POSTGRES_DB: ${POSTGRES_DB:-sonicautox}
+      POSTGRES_USER: sonicautox
+      POSTGRES_PASSWORD: sonicautox
+      POSTGRES_DB: sonicautox
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sonicautox}"]
+      test: ["CMD-SHELL", "pg_isready -U sonicautox"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,8 +21,8 @@ services:
       - "5672:5672"
       - "15672:15672"
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-sonicautox}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-please-change-me}
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
     healthcheck:
       test: rabbitmq-diagnostics -q ping
       interval: 10s
@@ -40,24 +40,39 @@ services:
 
   backend:
     image: sonicautox-backend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     restart: always
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://sonicautox:please-change-me@db:5432/sonicautox}
-      DATABASE_SYNC_URL: ${DATABASE_SYNC_URL:-postgresql://sonicautox:please-change-me@db:5432/sonicautox}
-      SECRET_KEY: ${SECRET_KEY:?error: SECRET_KEY is required}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
-      RABBITMQ_URL: ${RABBITMQ_URL:-amqp://sonicautox:please-change-me@rabbitmq:5672/}
-      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      DATABASE_URL: postgresql+asyncpg://sonicautox:sonicautox@db:5432/sonicautox
+      DATABASE_SYNC_URL: postgresql://sonicautox:sonicautox@db:5432/sonicautox
+      SECRET_KEY: ${SECRET_KEY}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://192.168.1.30,http://localhost:5173}
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+      REDIS_URL: redis://redis:6379/0
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # ── AI (Zhipu GLM, read from host .env, NEVER hardcode) ──
+      AI_PROVIDER: ${AI_PROVIDER:-zhipuai}
       GLM_API_KEY: ${GLM_API_KEY:-}
-      WORKER_HOST: ${WORKER_HOST:-}
-      WORKER_SSH_USER: ${WORKER_SSH_USER:-}
-      WORKER_SSH_PASS: ${WORKER_SSH_PASS:-}
-      AUTOMATION_BASE_PATH: ${AUTOMATION_BASE_PATH:-/home/test/sonicauto/automation}
-      WORKER_CONTAINER: ${WORKER_CONTAINER:-linux-pytest-worker}
+      GLM_MODEL: ${GLM_MODEL:-glm-5.3-flash}
+      AI_BASE_URL: ${AI_BASE_URL:-https://open.bigmodel.cn/api/paas/v4}
+      # Embedding provider: "zhipu" (online, needs balance) | "local" (offline fallback)
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
+      # ── Worker (remote pytest execution host) ──
+      WORKER_HOST: "192.168.1.100"
+      WORKER_SSH_USER: "root"
+      WORKER_SSH_PASS: "password"
+      AUTOMATION_BASE_PATH: "/home/test/sonicauto/automation"
+      WORKER_CONTAINER: "linux-pytest-worker"
+      WORKER_TF_PATH: "/home/test/sonicauto/test_framework"
+      # ── test_framework authoritative source (mounted read-only) ──
+      TEST_FRAMEWORK_PATH: "/source_code/test_framework"
+      CHROMA_PERSIST_DIR: "/data/chroma"
     volumes:
       - ./backend:/app
       - ./source_code/test_framework:/source_code/test_framework:ro
+      - chroma_data:/data/chroma
     depends_on:
       db:
         condition: service_healthy
@@ -91,3 +106,4 @@ services:
 
 volumes:
   postgres_data:
+  chroma_data:

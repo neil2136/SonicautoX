@@ -45,7 +45,7 @@ class TestInterfacePage(BaseUITest):
                     # Wait for and fill username
                     page.locator("input[name='username']").wait_for(state='visible', timeout=30000)
                     page.fill("input[name='username']", "admin")
-                    page.fill("input[name='password']", "CHANGE_ME")
+                    page.fill("input[name='password']", "password2")
                     
                     # Click login
                     page.click("text=LOG IN")

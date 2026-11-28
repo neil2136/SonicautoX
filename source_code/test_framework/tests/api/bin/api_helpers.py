@@ -139,11 +139,22 @@ def _resolve_dotpath(data, dotpath: str):
     """
     解析点路径取值，支持数组索引。
     例如：_resolve_dotpath(data, "interfaces[0].ipv4.name")
+    缺键/越界时抛出带完整路径上下文的 AssertionError（而非裸 KeyError），
+    便于定位"配置未生效导致中间节点为空"这类问题。
     """
+    walked = []
     for part in re.split(r'\.|\[(\d+)\]', dotpath):
         if part is None or part == "":
             continue
-        data = data[int(part)] if part.isdigit() else data[part]
+        try:
+            data = data[int(part)] if part.isdigit() else data[part]
+        except (KeyError, IndexError, TypeError) as e:
+            where = "/".join(walked) or "<root>"
+            raise AssertionError(
+                f"dotpath {dotpath!r}: segment {part!r} not found "
+                f"(value at {where}: {data!r})"
+            ) from e
+        walked.append(part)
     return data
 
 
@@ -212,7 +223,7 @@ class CRUDBaseTest(BaseAPITest):
                 try:
                     resource._api.post_pending_config()
                 except Exception as e:
-                    print(f"[setup commit warning] {e}")
+                    pytest.fail(f"[setup] commit failed: {e}")
 
         # ── 2. 确定请求端点 ──────────────────────────────────────────────
         ep = _ep(case["endpoint"]) if "endpoint" in case else resource.ENDPOINT
@@ -241,12 +252,15 @@ class CRUDBaseTest(BaseAPITest):
 
                     data = self.verify_api_response(r, expected)
 
-                    # 写操作成功后自动提交
+                    # 写操作成功后自动提交；commit 失败 = 配置未生效，
+                    # 必须让用例失败（吞掉会造成后续用例假阳性/费解的 KeyError）
                     if method != "GET" and r.status_code < 400 and not skip_commit:
                         try:
                             resource._api.post_pending_config()
                         except Exception as e:
-                            print(f"[commit warning] {e}")
+                            pytest.fail(
+                                f"commit failed after {method} {ep}: {e}"
+                            )
 
         # ── 4. 验证 expected_fields（仅限 dict 响应）────────────────────
         if case.get("expected_fields") and isinstance(data, dict):

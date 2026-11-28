@@ -24,9 +24,9 @@ class UIHelpers:
         return browser, context
     
     @staticmethod
-    def login_to_firewall(page, username="admin", password="CHANGE_ME"):
+    def login_to_firewall(page, username="admin", password="password2"):
         """标准登录防火墙流程"""
-        page.goto("https://<YOUR_FIREWALL_IP>/sonicui/7/login", timeout=60000)
+        page.goto("https://10.8.105.173/sonicui/7/login", timeout=60000)
         page.wait_for_load_state('networkidle', timeout=60000)
         
         # 填写凭据

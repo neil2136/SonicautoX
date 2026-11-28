@@ -24,11 +24,11 @@
 
 ```
 源环境                              目标（A 主机）
-/sonicautox/dockers/          →    /data/sonicautox/dockers/
+/aitestplatform/dockers/      →    /data/aitestplatform/dockers/
 /sonicautox/                  →    /data/sonicautox/
 ```
 
-> **注意**：源环境的 `sonicautox/.env` 和 `sonicautox/source_code/test_framework/.env` 可能包含真实的凭据，请先清除敏感内容或使用 `.env.example` 替换。
+> **注意**：源环境的 `sonicautox/source_code/test_framework/.env` 可能包含真实的防火墙凭据，请先清除敏感内容或使用 `.env.example` 替换。
 
 ### 0.2 网络规划
 
@@ -76,7 +76,7 @@ ls /data/
 ```bash
 # === A 主机 ===
 
-cd /data/sonicautox/dockers
+cd /data/aitestplatform/dockers
 
 # 导入所有镜像
 gunzip -c sonicautox-images.tar.gz | docker load
@@ -98,72 +98,72 @@ python                3.12-slim ...
 
 ### 1.4 配置环境变量
 
-> **安全提醒**：以下所有密码和密钥**必须**修改为强随机值，切勿使用示例中的弱密码。
-
 ```bash
 # === A 主机 ===
 
 cd /data/sonicautox
 
-# 复制模板文件
-cp .env.example .env
+# 创建 .env 文件
+cat > .env << 'EOF'
+# JWT 签名密钥（务必修改为随机字符串）
+SECRET_KEY=CHANGE_ME_$(openssl rand -hex 32)
 
-# 编辑 .env，务必修改以下所有标记为 change-me 的值
-vi .env
-```
-
-**.env 必需配置项说明**：
-
-| 变量 | 说明 | 生成命令 |
-|------|------|---------|
-| `SECRET_KEY` | JWT 签名密钥（≥32字符） | `python -c "import secrets; print(secrets.token_hex(32))"` |
-| `POSTGRES_PASSWORD` | 数据库密码 | 自行设置强密码 |
-| `RABBITMQ_PASS` | RabbitMQ 密码 | 自行设置强密码 |
-| `GLM_API_KEY` | 智谱AI API Key | 在 https://open.bigmodel.cn/ 获取 |
-| `WORKER_HOST` | B 主机 IP | 填实际 IP |
-| `WORKER_SSH_PASS` | B 主机 SSH 密码 | 填实际密码 |
-
-完整 `.env` 示例：
-
-```bash
-# JWT 签名密钥（务必修改）
-SECRET_KEY=CHANGE_ME_$(python -c "import secrets; print(secrets.token_hex(32))")
-
-# 数据库
-POSTGRES_USER=sonicautox
-POSTGRES_PASSWORD=CHANGE_ME_DB_PASSWORD
-POSTGRES_DB=sonicautox
-DATABASE_URL=postgresql+asyncpg://sonicautox:CHANGE_ME_DB_PASSWORD@db:5432/sonicautox
-DATABASE_SYNC_URL=postgresql://sonicautox:CHANGE_ME_DB_PASSWORD@db:5432/sonicautox
-
-# CORS（填 A 主机实际 IP）
+# CORS 白名单（填 A 主机实际 IP）
 CORS_ORIGINS=http://192.168.1.10,http://localhost:5173
 
-# RabbitMQ
-RABBITMQ_USER=sonicautox
-RABBITMQ_PASS=CHANGE_ME_RABBIT_PASSWORD
-RABBITMQ_URL=amqp://sonicautox:CHANGE_ME_RABBIT_PASSWORD@rabbitmq:5672/
-
-# Redis
-REDIS_URL=redis://redis:6379/0
-
-# AI Provider
-AI_PROVIDER=zhipuai
+# AI API Key（智谱AI，在 https://open.bigmodel.cn/ 获取）
 GLM_API_KEY=YOUR_GLM_API_KEY_HERE
-GLM_MODEL=glm-4-flash
-ANTHROPIC_API_KEY=
+GLM_MODEL=glm-5.3-flash
 
-# Worker SSH（填 B 主机实际 IP 和凭据）
+# Worker 连接信息（填 B 主机 IP 和凭据）
 WORKER_HOST=192.168.1.20
 WORKER_SSH_USER=root
 WORKER_SSH_PASS=YOUR_B_HOST_PASSWORD
-AUTOMATION_BASE_PATH=/home/test/sonicauto/automation
-WORKER_CONTAINER=linux-pytest-worker
+EOF
 ```
 
-> `docker-compose.yml` 中所有敏感值均已改为 `${VAR}` 环境变量引用，只需配置 `.env` 即可生效，无需修改 compose 文件。
+### 1.5 修改 docker-compose.yml
 
-### 1.5 启动所有服务
+关键修改：将 worker 连接信息改为从 `.env` 读取，避免硬编码。
+
+```bash
+# === A 主机 ===
+cd /data/sonicautox
+```
+
+需要修改 `docker-compose.yml` 中 `backend` 服务的 `environment` 部分，将硬编码的 Worker 信息改为 `${}` 变量引用：
+
+**原内容**（硬编码）：
+```yaml
+  backend:
+    environment:
+      WORKER_HOST: "10.8.106.158"
+      WORKER_SSH_USER: "root"
+      WORKER_SSH_PASS: "password"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://10.8.105.152,http://localhost:5173}
+```
+
+**修改为**（使用环境变量）：
+```yaml
+  backend:
+    environment:
+      WORKER_HOST: ${WORKER_HOST:-}
+      WORKER_SSH_USER: ${WORKER_SSH_USER:-root}
+      WORKER_SSH_PASS: ${WORKER_SSH_PASS:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+```
+
+> 你可以手动编辑，或者执行下面的 sed 命令一键替换：
+
+```bash
+sed -i \
+  -e 's/WORKER_HOST: "10.8.106.158"/WORKER_HOST: ${WORKER_HOST:-}/' \
+  -e 's/WORKER_SSH_USER: "root"/WORKER_SSH_USER: ${WORKER_SSH_USER:-root}/' \
+  -e 's/WORKER_SSH_PASS: "password"/WORKER_SSH_PASS: ${WORKER_SSH_PASS:-}/' \
+  docker-compose.yml
+```
+
+### 1.6 启动所有服务
 
 ```bash
 # === A 主机 ===
@@ -181,19 +181,19 @@ docker compose logs backend | tail -20
 # 应看到 "Uvicorn running on http://0.0.0.0:8000"
 ```
 
-### 1.6 创建管理员账户
+### 1.7 创建管理员账户
 
 ```bash
 # === A 主机 ===
 docker compose exec backend python scripts/create_superuser.py admin Admin@123
 ```
 
-### 1.7 验证平台可用
+### 1.8 验证平台可用
 
 浏览器访问：
 - 主应用：`http://192.168.1.10`
 - API 文档：`http://192.168.1.10/api/v1/openapi.json`
-- RabbitMQ 管理：`http://192.168.1.10:15672`（用户名/密码为 `.env` 中 `RABBITMQ_USER` / `RABBITMQ_PASS`）
+- RabbitMQ 管理：`http://192.168.1.10:15672`（guest/guest）
 
 用 `admin / Admin@123` 登录，确认能进入 Dashboard。
 
@@ -217,7 +217,7 @@ docker --version
 
 ```bash
 # 方案 A：从 A 主机 scp 完整镜像包
-scp root@192.168.1.10:/data/sonicautox/dockers/sonicautox-images.tar.gz /tmp/
+scp root@192.168.1.10:/data/aitestplatform/dockers/sonicautox-images.tar.gz /tmp/
 gunzip -c /tmp/sonicautox-images.tar.gz | docker load
 
 # 方案 B：只导出 python 镜像并拷贝
@@ -372,22 +372,29 @@ docker compose restart backend
    - SSH 用户名: `root`
    - SSH 密码: B 主机密码
 
-### 4.2 验证 Save Suite 功能
+### 4.2 验证 Automation Chat 生成套件功能
 
-1. 进入 **Automation** 页面
-2. 新建一个对话，输入：
+1. 进入 **Automation** 页面，在对话区新建对话
+2. 输入测试需求（带 `[测试类型: API]` 前缀或包含 `/sonicos/` 路径触发自动识别）：
    ```
    [测试类型: API]
    功能模块: 接口配置
-   获取防火墙所有接口列表
+   配置 X3 接口为 LAN zone，IP 10.0.3.1/24
    ```
-3. AI 生成代码后，点击 **Save** 按钮
-4. 检查 B 主机是否收到文件：
+3. AI Agent 走 SSE v2 五阶段流水线（classify → research → generate → validate → done），
+   约需 1 分钟。生成完成后自动落库为 `GeneratedSuite` 草稿（status=draft），对话流出现
+   `done` 事件 + suite_id
+4. 切到 **「套件管理」** 标签页，列表里出现新草稿套件，依次点击：
+   - **校验** — 静态校验 YAML/Python/manifest，不调用防火墙
+   - **同步** — SSH/SFTP 部署到 B 主机 test_framework，文件名带 `__u<uid>s<sid>` 命名空间
+   - **执行** — 在 Worker 容器内跑 pytest，结果回写 DB
+5. 检查 B 主机是否收到 namespaced 文件：
    ```bash
    # === B 主机 ===
-   ls /home/test/sonicauto/test_framework/tests/api/
+   ls /home/test/sonicauto/test_framework/tests/api/data/ | grep __u
+   ls /home/test/sonicauto/test_framework/tests/api/ | grep __u
    ```
-5. 点击 **Run on SSH** 执行测试
+6. （可选）查看版本历史与回滚：套件详情面板支持版本回滚到任意历史快照
 
 ### 4.3 验证 Firewall API 流水线
 
@@ -447,7 +454,7 @@ rsync -avz /data/sonicautox/source_code/test_framework/tests/ \
 ```bash
 # 智谱 AI（国内可用）
 GLM_API_KEY=your_zhipu_api_key
-GLM_MODEL=glm-4-flash
+GLM_MODEL=glm-5.3-flash
 AI_PROVIDER=zhipuai
 
 # 或者 DeepSeek
@@ -463,23 +470,6 @@ AI_BASE_URL=https://api.deepseek.com
 1. 进入 **Nodes（设备管理）** 页面
 2. 添加节点，类型选 `firewall`，填入防火墙 IP 和管理凭据
 3. 确认状态为 Active
-
-### 5.5 安全配置注意事项（重要）
-
-以下配置项在代码仓库中已清空硬编码值，部署时**必须**重新定义：
-
-| 配置项 | 涉及文件 | 说明 |
-|--------|---------|------|
-| `SECRET_KEY` | `.env` → `config.py` | JWT 签名密钥，启动时强制检查 |
-| `POSTGRES_PASSWORD` | `.env` → `docker-compose.yml` | 数据库密码 |
-| `RABBITMQ_PASS` | `.env` → `docker-compose.yml` | RabbitMQ 密码 |
-| `GLM_API_KEY` | `.env` → `ai_client.py` | 智谱AI API Key（**必须设置**，否则 AI 功能不可用） |
-| `WORKER_HOST` | `.env` → `automation.py` | Worker 主机 IP |
-| `WORKER_SSH_PASS` | `.env` → `automation.py` | Worker SSH 密码 |
-| `DATABASE_URL` | `.env` → `config.py` | 数据库连接串（含密码） |
-| `RABBITMQ_URL` | `.env` → `config.py` | RabbitMQ 连接串（含密码） |
-
-> **规则**：所有含密码、密钥、内网 IP 的配置均通过 `.env` 注入，`.env` 已在 `.gitignore` 中排除。模板文件 `.env.example` 不含真实凭据，可安全提交到版本控制。
 
 ---
 
@@ -565,7 +555,7 @@ docker load < sonicautox-images.tar
 > **迁移检查清单**：
 > - [ ] A 主机 Docker 已安装
 > - [ ] A 主机镜像已导入（7 个镜像）
-> - [ ] A 主机 `.env` 已创建并填写所有必需变量（参考 5.5 安全配置表）
+> - [ ] A 主机 `.env` 已创建（SECRET_KEY, GLM_API_KEY, WORKER_*）
 > - [ ] A 主机 `docker compose up -d` 成功
 > - [ ] A 主机平台可访问（http://IP:80）
 > - [ ] A 主机管理员已创建
@@ -576,4 +566,4 @@ docker load < sonicautox-images.tar
 > - [ ] B 主机 `linux-pytest-worker` 容器已运行
 > - [ ] A → B SSH 连通
 > - [ ] A 主机 Hosts 页面已添加 B 主机
-> - [ ] 联动测试通过（Save Suite → Run on SSH）
+> - [ ] 联动测试通过（Automation Chat 生成套件 → 校验 → 同步 → 执行）

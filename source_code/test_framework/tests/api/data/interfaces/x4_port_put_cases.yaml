@@ -1,9 +1,9 @@
 interfaces_x4_lan_put:
   id: "interfaces_x4_lan_put"
-  title: "PUT X4接口配置为LAN zone，IP 192.168.4.168/24"
+  title: "PUT X4接口配置为LAN zone，IP 10.213.4.168/24"
   initial: "防火墙已正常启动，X4接口未分配zone和IP"
   steps:
-    - "发送PUT请求，将X4接口配置为LAN zone，IP 192.168.4.168/24"
+    - "发送PUT请求，将X4接口配置为LAN zone，IP 10.213.4.168/24"
     - "验证响应状态码200且status.success为true"
   result: "PUT成功，返回status.success=true，info[0].code=E_OK"
   marks: [smoke]
@@ -21,18 +21,18 @@ interfaces_x4_lan_put:
             zone: "LAN"
             mode:
               static:
-                ip: "192.168.4.168"
+                ip: "10.213.4.168"
                 netmask: "255.255.255.0"
   teardown: null
 
 interfaces_x4_lan_get_verify:
   id: "interfaces_x4_lan_get_verify"
-  title: "GET验证X4接口zone=LAN且IP=192.168.4.168"
+  title: "GET验证X4接口zone=LAN且IP=10.213.4.168"
   initial: "X4接口已通过PUT配置为LAN zone"
   steps:
     - "发送GET请求获取X4接口配置"
     - "验证interfaces[0].ipv4.ip_assignment.zone=LAN"
-    - "验证interfaces[0].ipv4.ip_assignment.mode.static.ip=192.168.4.168"
+    - "验证interfaces[0].ipv4.ip_assignment.mode.static.ip=10.213.4.168"
   result: "GET成功返回接口配置，zone和IP与预期一致"
   marks: [smoke]
   method: "GET"
@@ -40,9 +40,18 @@ interfaces_x4_lan_get_verify:
   expected_status: 200
   expected_fields:
     interfaces[0].ipv4.ip_assignment.zone: "LAN"
-    interfaces[0].ipv4.ip_assignment.mode.static.ip: "192.168.4.168"
+    interfaces[0].ipv4.ip_assignment.mode.static.ip: "10.213.4.168"
   setup: null
-  teardown: null
+  # 恢复 X4 到未配置状态：SonicOS 合并语义下空对象 ip_assignment={} 即清除
+  # （PUT 用例不可挂 teardown——function 级清理会立刻执行，导致本用例验证不到配置）
+  teardown:
+    method: "PUT"
+    endpoint: "/sonicos/interfaces/ipv4/name/X4"
+    payload:
+      interfaces:
+        - ipv4:
+            name: "X4"
+            ip_assignment: {}
 
 interfaces_x4_get_nonexistent:
   id: "interfaces_x4_get_nonexistent"

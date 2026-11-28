@@ -1,1 +1,0 @@
-{"uuid": "de9dd2e9-6037-48b4-921e-b6ecb79d1c81", "children": ["a9c8a239-8900-4c8c-98ac-bb18fbbd97a6"], "befores": [{"name": "teardown_registry", "status": "passed", "start": 1784269573114, "stop": 1784269573115}], "afters": [{"name": "teardown_registry::0", "status": "passed", "start": 1784269573191, "stop": 1784269573322}], "start": 1784269573114, "stop": 1784269573323}
