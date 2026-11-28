@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { automationApi } from "../api/automation";
+import { automationApi, suitesApi, sendMessageV2 } from "../api/automation";
 import { testbedsApi } from "../api/client";
-import type { Conversation, Message, Script, Worker, Execution, QualityDashboard, KnowledgeEntry, KnowledgeEntryCreate, KnowledgeEntryPatch } from "../api/automation";
+import type { Conversation, Message, Script, Worker, Execution, QualityDashboard, KnowledgeEntry, KnowledgeEntryCreate, KnowledgeEntryPatch, GeneratedSuite, SuiteFile, SuiteVersionMeta, SuiteRunResult, AgentEvent } from "../api/automation";
 import type { Testbed } from "../types/index";
 
 // ── helpers ───────────────────────────────────────────────
@@ -27,6 +27,10 @@ function statusBadge(status: string) {
     open: "bg-red-800/60 text-red-300",
     dismissed: "bg-gray-700 text-gray-400",
     resolved: "bg-green-800/60 text-green-300",
+    draft: "bg-yellow-800/60 text-yellow-300",
+    validated: "bg-teal-800/60 text-teal-300",
+    synced: "bg-indigo-800/60 text-indigo-300",
+    passed: "bg-green-800/60 text-green-300",
   };
   return (
     <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${map[status] ?? "bg-gray-700 text-gray-300"}`}>
@@ -49,6 +53,46 @@ interface MsgRunState {
 }
 
 // ── SaveSuiteModal ─────────────────────────────────────────
+function agentEventLine(ev: AgentEvent): string {
+  switch (ev.event) {
+    case "phase": {
+      if (ev.phase === "generate") {
+        return "▶ 阶段: generate · 正在生成 YAML/pytest 文件，约需 1 分钟，请稍候";
+      }
+      if (ev.phase === "research") {
+        return "▶ 阶段: research · 检索真实端点与框架样例";
+      }
+      return `▶ 阶段: ${ev.phase ?? ""}`;
+    }
+    case "classified":
+      return ev.ready === false
+        ? `◇ 需澄清${ev.module ? ` · 模块: ${ev.module}` : ""}`
+        : `◇ 判定: ${ev.test_type ?? "?"} / ${ev.module ?? "?"}`;
+    case "tool_call": {
+      const a = ev.args ?? {};
+      const keys = Object.keys(a);
+      const arg = keys.length ? `${keys[0]}=${String(a[keys[0]]).slice(0, 60)}` : "";
+      return `⚙ 工具调用: ${ev.name ?? "tool"}${arg ? ` (${arg})` : ""}`;
+    }
+    case "validation": {
+      const tag = ev.repaired ? " (自愈)" : "";
+      return ev.valid
+        ? `✓ 静态校验通过${tag}`
+        : `✗ 校验失败: ${(ev.errors ?? []).slice(0, 2).join("; ")}`;
+    }
+    case "clarify":
+      return `? ${ev.question ?? ""}`;
+    case "warning":
+      return `⚠ ${ev.message ?? ""}`;
+    case "error":
+      return `✗ 生成失败: ${ev.message ?? ""}`;
+    case "done":
+      return `✓ 生成完成 · 套件 #${ev.suite_id ?? "?"} (${ev.module ?? ""})`;
+    default:
+      return "· ...";
+  }
+}
+
 const KNOWN_MODULE_PATHS = ["api/interfaces", "api/zones", "api/access_rules", "api/nat", "api/address_objects", "api/routing", "api/dhcp", "api/vpn", "api/system"];
 
 function SaveSuiteModal({
@@ -143,7 +187,7 @@ CLI 命令序列: <填写，如"configure → interface X3 → ip-assignment ...
 };
 
 // ── Chat window ────────────────────────────────────────────
-function ChatPanel({ conv, onBack }: { conv: Conversation; onBack: () => void }) {
+function ChatPanel({ conv, onBack, onOpenSuite }: { conv: Conversation; onBack: () => void; onOpenSuite: () => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -173,6 +217,7 @@ function ChatPanel({ conv, onBack }: { conv: Conversation; onBack: () => void })
   }, []);
 
   const [saveSuiteModalMsg, setSaveSuiteModalMsg] = useState<Message | null>(null);
+  const [streamEvts, setStreamEvts] = useState<AgentEvent[]>([]);
 
   const rs = (msgId: number): MsgRunState =>
     runState[msgId] ?? { saving: false, savedFolder: null, savedTestFile: null, execId: null, execStatus: null, execOutput: null, sshExecId: null, sshStatus: null, sshOutput: null };
@@ -273,6 +318,7 @@ const handleRunOnTestbed = async (msg: Message) => {
     setInput("");
     setSending(true);
     setError(null);
+    setStreamEvts([]);
 
     const tmpUser: Message = {
       id: -Date.now(), conversation_id: conv.id, role: "user",
@@ -282,15 +328,29 @@ const handleRunOnTestbed = async (msg: Message) => {
     };
     setMessages((m) => [...m, tmpUser]);
 
+    const evts: AgentEvent[] = [];
     try {
       const contextHint = testMode ? `GENERATE:${testMode}` : undefined;
-      const ai = await automationApi.sendMessage(conv.id, text, contextHint);
-      setMessages((m) => [...m.filter((x) => x.id !== tmpUser.id), { ...tmpUser, id: tmpUser.id + 1 }, ai]);
+      await sendMessageV2(conv.id, text, contextHint, (ev) => {
+        evts.push(ev);
+        setStreamEvts([...evts]);
+      });
+      // Server persists user + assistant messages; reload source of truth
+      setMessages(await automationApi.getMessages(conv.id));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "发送失败");
-      setMessages((m) => m.filter((x) => x.id !== tmpUser.id));
+      // Best-effort reload from server so the UI shows what was actually
+      // persisted (backend commits the user message before streaming).
+      // Falls back to keeping tmpUser so the user at least sees their own
+      // question instead of a blank dialog.
+      try {
+        setMessages(await automationApi.getMessages(conv.id));
+      } catch {
+        // keep tmpUser in place
+      }
     } finally {
       setSending(false);
+      setStreamEvts([]);
     }
   };
 
@@ -347,6 +407,24 @@ const handleRunOnTestbed = async (msg: Message) => {
   const renderRunPanel = (msg: Message) => {
     if (msg.role !== "assistant" || !msg.code) return null;
     const state = rs(msg.id);
+
+    // Agent v2: suite already persisted in DB — link to suite manager
+    const meta = (msg.meta ?? {}) as Record<string, unknown>;
+    const suiteId = typeof meta.suite_id === "number" ? meta.suite_id : null;
+    if (suiteId !== null) {
+      return (
+        <div className="mt-2 pt-2 border-t border-gray-600 flex items-center gap-2 flex-wrap">
+          <span className="text-xs text-gray-400">套件已保存:</span>
+          <span className="text-xs px-1.5 py-0.5 rounded bg-indigo-800/60 text-indigo-300">#{suiteId}</span>
+          {meta.valid === false && (
+            <span className="text-xs px-1.5 py-0.5 rounded bg-yellow-800/60 text-yellow-300">校验未通过</span>
+          )}
+          <button onClick={onOpenSuite} className="text-xs text-blue-400 hover:text-blue-300 underline transition">
+            去套件管理 →
+          </button>
+        </div>
+      );
+    }
 
     // parse file names for display
     let fileNames: string[] = [];
@@ -491,9 +569,22 @@ const handleRunOnTestbed = async (msg: Message) => {
             </div>
           </div>
         ))}
-        {sending && (
+        {sending && streamEvts.length === 0 && (
           <div className="flex justify-start">
             <div className="bg-gray-700 rounded-lg px-3 py-2 text-sm text-gray-400 animate-pulse">AI 正在思考...</div>
+          </div>
+        )}
+        {sending && streamEvts.length > 0 && (
+          <div className="flex justify-start">
+            <div className="max-w-[85%] bg-gray-800 border border-gray-600 rounded-lg px-3 py-2 space-y-1">
+              <p className="text-xs text-blue-400 font-medium flex items-center gap-1.5">
+                <span className="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
+                Agent 工作中（{streamEvts.length} 个事件）
+              </p>
+              {streamEvts.slice(-14).map((ev, i) => (
+                <div key={i} className="text-xs text-gray-400 font-mono leading-5">{agentEventLine(ev)}</div>
+              ))}
+            </div>
           </div>
         )}
         {error && <p className="text-xs text-red-400 text-center">{error}</p>}
@@ -1260,9 +1351,251 @@ function KnowledgeTab() {
 }
 
 // ── Main Page ──────────────────────────────────────────────
+// ── Suites tab (Phase 3: generated suite management) ───────
+function SuitesTab() {
+  const [suites, setSuites] = useState<GeneratedSuite[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [detail, setDetail] = useState<GeneratedSuite | null>(null);
+  const [versions, setVersions] = useState<SuiteVersionMeta[]>([]);
+  const [fileTab, setFileTab] = useState(0);
+  const [draftFiles, setDraftFiles] = useState<SuiteFile[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [runResult, setRunResult] = useState<SuiteRunResult | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadList = useCallback(async () => {
+    setLoading(true);
+    try { setSuites(await suitesApi.list()); }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : "加载失败"); }
+    finally { setLoading(false); }
+  }, []);
+
+  const loadDetail = useCallback(async (id: number) => {
+    setError(null); setNotice(null); setRunResult(null); setDirty(false);
+    try {
+      const [s, vs] = await Promise.all([suitesApi.get(id), suitesApi.versions(id)]);
+      setDetail(s);
+      setVersions(vs);
+      setDraftFiles(s.files.map((f) => ({ ...f })));
+      setFileTab(0);
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : "加载失败"); }
+  }, []);
+
+  useEffect(() => { loadList(); }, [loadList]);
+  useEffect(() => { if (selectedId !== null) loadDetail(selectedId); }, [selectedId, loadDetail]);
+
+  const act = async (name: string, fn: () => Promise<void>) => {
+    setBusy(name); setError(null); setNotice(null);
+    try { await fn(); }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : "操作失败"); }
+    finally { setBusy(null); }
+  };
+
+  const patchList = (s: GeneratedSuite) =>
+    setSuites((list) => list.map((x) => (x.id === s.id ? { ...x, ...s } : x)));
+
+  const btn = "text-xs px-2.5 py-1 rounded transition disabled:opacity-40";
+  const canRun = detail ? ["synced", "running", "passed", "failed"].includes(detail.status) : false;
+
+  return (
+    <div className="flex h-full">
+      {/* Suite list */}
+      <div className="w-80 border-r border-gray-700 flex flex-col shrink-0">
+        <div className="px-3 py-2.5 border-b border-gray-700 flex items-center justify-between shrink-0">
+          <span className="text-sm text-gray-300">套件 ({suites.length})</span>
+          <button onClick={loadList} className="text-xs text-blue-400 hover:text-blue-300 transition">↻ 刷新</button>
+        </div>
+        <div className="flex-1 overflow-y-auto min-h-0">
+          {loading ? (
+            <p className="text-gray-500 text-xs text-center py-6">加载中...</p>
+          ) : suites.length === 0 ? (
+            <p className="text-gray-600 text-xs text-center py-8 px-4">暂无套件，去「对话」tab 让 Agent 生成</p>
+          ) : (
+            suites.map((s) => (
+              <div key={s.id} onClick={() => setSelectedId(s.id)}
+                className={`px-3 py-2.5 cursor-pointer border-b border-gray-700/50 transition ${selectedId === s.id ? "bg-blue-900/30" : "hover:bg-gray-700/40"}`}>
+                <div className="flex items-center gap-2">
+                  <p className="text-white text-sm truncate flex-1">{s.name}</p>
+                  {statusBadge(s.status)}
+                </div>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="text-xs text-gray-500">{s.test_type}</span>
+                  <span className="text-xs text-gray-600">v{s.current_version}</span>
+                  <span className="text-xs text-gray-600 ml-auto">{timeAgo(s.updated_at || s.created_at)}</span>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Suite detail */}
+      <div className="flex-1 overflow-y-auto min-w-0">
+        {!detail ? (
+          <div className="flex items-center justify-center h-full">
+            <p className="text-gray-500 text-sm">选择左侧套件查看详情</p>
+          </div>
+        ) : (
+          <div className="p-4 space-y-4 max-w-4xl">
+            {/* Header */}
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-lg font-bold text-white">{detail.name}</h2>
+                {statusBadge(detail.status)}
+                <span className="text-xs text-gray-500">v{detail.current_version}</span>
+                <span className="text-xs text-gray-500">{detail.test_type}</span>
+                {detail.framework_commit && (
+                  <span className="text-xs text-gray-600 font-mono">fw:{detail.framework_commit.slice(0, 8)}</span>
+                )}
+              </div>
+              {detail.description && <p className="text-gray-400 text-sm mt-1">{detail.description}</p>}
+              {detail.worker_path && (
+                <p className="text-xs text-gray-600 mt-1 font-mono">worker: {detail.worker_path}</p>
+              )}
+            </div>
+
+            {/* Action bar */}
+            <div className="flex gap-2 flex-wrap items-center">
+              <button
+                onClick={() => act("validate", async () => {
+                  await suitesApi.validate(detail.id);
+                  await loadDetail(detail.id); await loadList();
+                })}
+                disabled={busy !== null}
+                className={`${btn} bg-gray-700 hover:bg-gray-600 text-gray-200`}
+              >{busy === "validate" ? "校验中..." : "校验"}</button>
+              <button
+                onClick={() => act("save", async () => {
+                  const updated = await suitesApi.saveFiles(detail.id, draftFiles, "manual edit");
+                  setDetail(updated); patchList(updated); setDirty(false);
+                  setVersions(await suitesApi.versions(detail.id));
+                  setNotice(`已保存为 v${updated.current_version}`);
+                })}
+                disabled={busy !== null || !dirty}
+                className={`${btn} bg-blue-600 hover:bg-blue-700 text-white`}
+              >{busy === "save" ? "保存中..." : "保存编辑"}</button>
+              <button
+                onClick={() => act("sync", async () => {
+                  const r = await suitesApi.sync(detail.id);
+                  setNotice(`已同步到 Worker: ${r.worker_path}（${r.file_count} 个文件）`);
+                  await loadDetail(detail.id); await loadList();
+                })}
+                disabled={busy !== null}
+                className={`${btn} bg-indigo-600 hover:bg-indigo-700 text-white`}
+              >{busy === "sync" ? "同步中..." : "同步到 Worker"}</button>
+              <button
+                onClick={() => act("run", async () => {
+                  setRunResult(null);
+                  const r = await suitesApi.run(detail.id);
+                  setRunResult(r); await loadDetail(detail.id); await loadList();
+                })}
+                disabled={busy !== null || !canRun}
+                title={canRun ? "" : "请先同步到 Worker"}
+                className={`${btn} ${canRun ? "bg-green-600 hover:bg-green-700 text-white" : "bg-gray-700 text-gray-400 cursor-not-allowed"}`}
+              >{busy === "run" ? "运行中..." : "运行测试"}</button>
+            </div>
+
+            {error && <p className="text-xs text-red-400">{error}</p>}
+            {notice && <p className="text-xs text-green-400">{notice}</p>}
+
+            {/* Validation result */}
+            {detail.validation_result && (
+              <div className={`rounded p-2.5 text-xs ${detail.validation_result.valid ? "bg-green-900/30 text-green-300" : "bg-red-900/30 text-red-300"}`}>
+                <p className="font-medium">{detail.validation_result.valid ? "✓ 静态校验通过" : "✗ 静态校验失败"}</p>
+                {detail.validation_result.errors.length > 0 && (
+                  <ul className="mt-1 list-disc list-inside space-y-0.5">
+                    {detail.validation_result.errors.map((e, i) => <li key={i}>{e}</li>)}
+                  </ul>
+                )}
+                {detail.validation_result.warnings.length > 0 && (
+                  <ul className="mt-1 list-disc list-inside text-yellow-400">
+                    {detail.validation_result.warnings.map((w, i) => <li key={i}>{w}</li>)}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {/* File tabs + editor */}
+            <div>
+              <div className="flex gap-1 flex-wrap mb-1">
+                {draftFiles.map((f, i) => (
+                  <button key={f.name} onClick={() => setFileTab(i)}
+                    className={`text-xs px-2 py-1 rounded font-mono transition ${fileTab === i ? "bg-blue-600 text-white" : "bg-gray-700 text-gray-400 hover:text-white"}`}>
+                    {f.name}
+                  </button>
+                ))}
+              </div>
+              {draftFiles[fileTab] && (
+                <textarea
+                  value={draftFiles[fileTab].content}
+                  onChange={(e) => {
+                    const f = [...draftFiles];
+                    f[fileTab] = { ...f[fileTab], content: e.target.value };
+                    setDraftFiles(f); setDirty(true);
+                  }}
+                  spellCheck={false}
+                  className="w-full h-80 bg-gray-900 text-gray-200 text-xs rounded p-3 font-mono border border-gray-700 focus:outline-none focus:ring-1 focus:ring-blue-500 resize-y"
+                />
+              )}
+              {dirty && <p className="text-xs text-yellow-500 mt-1">有未保存的修改（保存将创建新版本）</p>}
+            </div>
+
+            {/* Run output */}
+            {runResult && (
+              <div>
+                <div className="flex items-center gap-2 mb-1">
+                  <span className="text-xs text-gray-400">运行结果:</span>
+                  <span className={`text-xs px-1.5 py-0.5 rounded font-medium ${runResult.exit_code === 0 ? "bg-green-800/60 text-green-300" : "bg-red-800/60 text-red-300"}`}>
+                    exit_code={runResult.exit_code}
+                  </span>
+                </div>
+                <pre className="bg-gray-900 rounded p-2.5 overflow-auto max-h-60 text-xs text-gray-300 whitespace-pre-wrap font-mono">
+                  {runResult.stdout}{runResult.stderr ? `\n[stderr]\n${runResult.stderr}` : ""}
+                </pre>
+              </div>
+            )}
+
+            {/* Version history */}
+            <div>
+              <p className="text-sm text-gray-300 mb-1.5">版本历史</p>
+              <div className="space-y-1">
+                {versions.map((v) => (
+                  <div key={v.version} className="flex items-center gap-2 text-xs bg-gray-800/60 rounded px-2.5 py-1.5">
+                    <span className="text-gray-200 font-mono shrink-0">v{v.version}</span>
+                    <span className="text-gray-500 flex-1 truncate">{v.change_note || "-"}</span>
+                    <span className="text-gray-600 shrink-0">{v.file_count} files</span>
+                    <span className="text-gray-600 shrink-0">{v.created_at ? timeAgo(v.created_at) : "—"}</span>
+                    {v.version === detail.current_version ? (
+                      <span className="text-blue-400 shrink-0">当前</span>
+                    ) : (
+                      <button
+                        onClick={() => { if (confirm(`回滚到 v${v.version}？将生成新版本 v${detail.current_version + 1}`)) act("rollback", async () => {
+                          const updated = await suitesApi.rollback(detail.id, v.version);
+                          setNotice(`已回滚: v${v.version} 内容恢复为当前 v${updated.current_version}`);
+                          await loadDetail(detail.id); await loadList();
+                        }); }}
+                        disabled={busy !== null}
+                        className="text-blue-400 hover:text-blue-300 transition disabled:opacity-40 shrink-0"
+                      >回滚</button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 const TABS = [
   { key: "dashboard", label: "概览" },
   { key: "conversations", label: "对话" },
+  { key: "suites", label: "套件管理" },
   { key: "scripts", label: "脚本" },
   { key: "workers", label: "Workers" },
   { key: "history", label: "历史" },
@@ -1418,7 +1751,7 @@ export default function AutomationPage() {
             {/* Chat panel */}
             <div className="flex-1 overflow-hidden">
               {selectedConv ? (
-                <ChatPanel conv={selectedConv} onBack={() => setSelectedConv(null)} />
+                <ChatPanel conv={selectedConv} onBack={() => setSelectedConv(null)} onOpenSuite={() => setTab("suites")} />
               ) : (
                 <div className="flex items-center justify-center h-full">
                   <div className="text-center">
@@ -1432,6 +1765,12 @@ export default function AutomationPage() {
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {tab === "suites" && (
+          <div className="h-full overflow-hidden">
+            <SuitesTab />
           </div>
         )}
 

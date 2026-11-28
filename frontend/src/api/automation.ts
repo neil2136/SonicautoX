@@ -1,4 +1,4 @@
-import { api } from "./client";
+import { api, BASE_URL } from "./client";
 
 export interface Conversation {
   id: number;
@@ -212,3 +212,156 @@ export const automationApi = {
   resetKnowledge: (test_module = "api") =>
     api.post<KnowledgeEntry[]>(`/automation/knowledge/reset?test_module=${test_module}`),
 };
+
+// ── Phase 3: Generated suites (Agent v2 lifecycle) ──────────
+
+export interface SuiteFile {
+  name: string;
+  language: string;
+  content: string;
+}
+
+export interface SuiteValidation {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+export interface GeneratedSuite {
+  id: number;
+  user_id: number;
+  conversation_id: number | null;
+  name: string;
+  description: string | null;
+  test_type: string;
+  files: SuiteFile[];
+  manifest: Record<string, unknown> | null;
+  status: string;
+  validation_result: SuiteValidation | null;
+  framework_commit: string | null;
+  worker_path: string | null;
+  current_version: number;
+  created_at: string;
+  updated_at: string | null;
+}
+
+export interface SuiteVersionMeta {
+  id: number;
+  version: number;
+  change_note: string | null;
+  file_count: number;
+  created_at: string | null;
+}
+
+export interface SuiteRunResult {
+  exit_code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export const suitesApi = {
+  list: () => api.get<GeneratedSuite[]>("/automation/suites"),
+  get: (id: number) => api.get<GeneratedSuite>(`/automation/suites/${id}`),
+  versions: (id: number) => api.get<SuiteVersionMeta[]>(`/automation/suites/${id}/versions`),
+  validate: (id: number) => api.post<SuiteValidation>(`/automation/suites/${id}/validate`),
+  saveFiles: (id: number, files: SuiteFile[], changeNote?: string) =>
+    api.patch<GeneratedSuite>(`/automation/suites/${id}`, { files, change_note: changeNote || "manual edit" }),
+  rollback: (id: number, version: number) =>
+    api.post<GeneratedSuite>(`/automation/suites/${id}/rollback?version=${version}`),
+  sync: (id: number) =>
+    api.post<{ worker_path: string; file_count: number }>(`/automation/suites/${id}/sync`),
+  run: (id: number) => api.post<SuiteRunResult>(`/automation/suites/${id}/run`),
+};
+
+// ── Agent v2 SSE: LangChain generation event stream ─────────
+
+export type AgentEvent = {
+  event: "phase" | "classified" | "tool_call" | "validation" | "clarify" | "warning" | "error" | "done";
+  stage?: string;
+  phase?: string;
+  name?: string;
+  repaired?: boolean;
+  detail?: string;
+  message?: string;
+  question?: string;
+  summary?: string;
+  test_type?: string;
+  module?: string;
+  ready?: boolean;
+  valid?: boolean;
+  errors?: string[];
+  warnings?: string[];
+  files?: SuiteFile[];
+  manifest?: Record<string, unknown>;
+  suite_id?: number;
+  framework_commit?: string;
+  status?: string;
+  tool?: string;
+  args?: Record<string, unknown>;
+  result?: unknown;
+  duration_ms?: number;
+};
+
+export async function sendMessageV2(
+  convId: number,
+  content: string,
+  contextHint: string | undefined,
+  onEvent: (ev: AgentEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const token = localStorage.getItem("access_token");
+  const res = await fetch(`${BASE_URL}/automation/conversations/${convId}/messages/v2`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({
+      role: "user",
+      content,
+      ...(contextHint ? { context_hint: contextHint } : {}),
+    }),
+    signal,
+  });
+  if (res.status === 401) {
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("user_info");
+    window.location.href = "/login";
+    throw new Error("Unauthorized");
+  }
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ detail: res.statusText }));
+    throw new Error(error.detail || `HTTP ${res.status}`);
+  }
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error("No stream body");
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const chunks = buf.split("\n\n");
+    buf = chunks.pop() || "";
+    for (const chunk of chunks) {
+      const line = chunk.trim();
+      if (!line || line.startsWith(":")) continue; // heartbeat / comment
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (payload === "[DONE]") return;
+      // Parse first; only skip on malformed JSON. A real `error` event must
+      // reach the caller so ChatPanel can surface it instead of leaving the
+      // dialog blank (the SSE stream ends cleanly but with no assistant msg).
+      let ev: AgentEvent;
+      try {
+        ev = JSON.parse(payload) as AgentEvent;
+      } catch {
+        continue;
+      }
+      onEvent(ev);
+      if (ev.event === "error") {
+        throw new Error(`[${ev.stage || "agent"}] ${ev.message || "AI 处理失败"}`);
+      }
+    }
+  }
+}

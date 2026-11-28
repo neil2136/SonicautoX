@@ -1,6 +1,6 @@
 import type { TokenResponse } from "../types";
 
-const BASE_URL = "/api/v1";
+export const BASE_URL = "/api/v1";
 
 function getToken(): string | null {
   return localStorage.getItem("access_token");
